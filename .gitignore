@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+backup*/
+compat-test/
+reference/
+tools/
+resources/ffmpeg.exe
+*.log
+*.err
+*.out
+.DS_Store
+Thumbs.db

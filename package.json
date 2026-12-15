@@ -1,0 +1,62 @@
+{
+  "name": "adi-silhouette",
+  "version": "0.1.0",
+  "description": "Audio spectrum visualizer for transparent video export",
+  "main": "main.js",
+  "author": "ADI-M (枢燃音乐)",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1"
+  },
+  "devDependencies": {
+    "electron": "37.10.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.adi.silhouette",
+    "productName": "ADI Silhouette",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "main/**/*",
+      "renderer/**/*",
+      "shared/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/ffmpeg.exe",
+        "to": "ffmpeg.exe"
+      }
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "ADI-Silhouette-${version}-portable.exe"
+    },
+    "portable": {
+      "artifactName": "ADI-Silhouette-${version}-portable.exe"
+    }
+  }
+}

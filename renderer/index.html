@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="graphite">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; font-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ADI Silhouette</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="brand-copy">
+            <div class="brand-title">ADI Silhouette</div>
+            <div class="brand-sub">音频频谱 · 透明视频导出</div>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <div id="audioPill" class="audio-pill hidden">
+            <span class="audio-dot"></span>
+            <span id="audioPillName">未选择音频</span>
+          </div>
+          <button id="settingsBtn" class="btn btn-ghost" type="button" title="外观设置">
+            <span class="btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.2v2.6M12 19.2v2.6M2.2 12h2.6M19.2 12h2.6M5.1 5.1l1.8 1.8M17.1 17.1l1.8 1.8M18.9 5.1l-1.8 1.8M6.9 17.1l-1.8 1.8"/></svg></span>
+            设置
+          </button>
+          <button id="importBtn" class="btn btn-ghost" type="button">
+            <span class="btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            导入音频
+          </button>
+          <button id="exportBtn" class="btn btn-primary" type="button" disabled>
+            导出视频
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="sidebar">
+          <section class="card audio-card">
+            <div class="card-heading">
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+              <span>音频</span>
+              <span id="audioStatus" class="status-chip">未导入</span>
+            </div>
+            <div id="audioEmpty" class="audio-empty">
+              <div class="audio-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+              <div class="audio-empty-title">导入一首音乐</div>
+              <div class="audio-empty-text">支持 MP3 / WAV / FLAC / M4A</div>
+              <button id="emptyImportBtn" class="btn btn-soft" type="button">
+                选择音频
+              </button>
+            </div>
+            <div id="audioInfo" class="audio-info hidden">
+              <div class="audio-art" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+              <div class="audio-meta">
+                <div id="audioName" class="audio-name">—</div>
+                <div id="audioSub" class="audio-sub">—</div>
+              </div>
+              <button id="changeAudioBtn" class="icon-btn" type="button" title="更换音频" aria-label="更换音频">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
+              </button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading">
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M9 20V4M14 20v-7M19 20V7"/></svg></span>
+              <span>形态</span>
+            </div>
+            <div class="segmented segmented-small" id="modeControl">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button class="seg-btn is-active" data-mode="spectrum" type="button" aria-pressed="true">频谱</button>
+              <button class="seg-btn" data-mode="waveform" type="button" aria-pressed="false">波形</button>
+            </div>
+            <div class="segmented" id="shapeControl">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button class="seg-btn is-active" data-shape="A" type="button" aria-pressed="true">
+                <span class="seg-title">横向柱状</span>
+                <span class="seg-sub">A · 底部</span>
+              </button>
+              <button class="seg-btn" data-shape="B" type="button" aria-pressed="false">
+                <span class="seg-title">上下镜像</span>
+                <span class="seg-sub">B · 中心</span>
+              </button>
+            </div>
+            <p id="shapeHint" class="hint">柱状从底部向上生长，适合搭配封面和标题。</p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading">
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span>
+              <span>预设</span>
+              <span class="muted">快速切换风格</span>
+            </div>
+            <select id="presetSelect" class="select" aria-label="预设"></select>
+            <div class="preset-actions">
+              <button id="savePresetBtn" class="btn btn-soft" type="button">保存当前</button>
+              <button id="deletePresetBtn" class="btn btn-ghost" type="button">删除</button>
+            </div>
+            <button id="resetBtn" class="text-btn" type="button">恢复默认参数</button>
+          </section>
+        </aside>
+
+        <main class="stage">
+          <div class="stage-head">
+            <div>
+              <div class="stage-title">预览</div>
+              <div class="stage-sub">透明背景 · 最终导出效果</div>
+            </div>
+            <div class="stage-badges">
+              <span class="badge">16:9</span>
+              <span class="badge" id="previewFpsBadge">60 fps</span>
+              <span class="badge">可拖动 / 缩放</span>
+            </div>
+          </div>
+
+          <div class="preview-wrap" id="previewWrap">
+            <canvas id="previewCanvas" width="1280" height="720"></canvas>
+            <div id="emptyState" class="empty-state">
+              <div class="empty-visual" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+              <div class="empty-title">导入音频，开始制作频谱</div>
+              <div class="empty-text">透明视频会直接叠加在你的封面或画面上</div>
+            </div>
+            <div id="analysisOverlay" class="analysis-overlay hidden" role="status" aria-live="polite">
+              <div class="spinner" aria-hidden="true"></div>
+              <div class="analysis-title">正在分析音频</div>
+              <div id="analysisText" class="analysis-text">0%</div>
+              <div class="mini-progress"><span id="analysisBar"></span></div>
+              <ol class="analysis-steps" aria-hidden="true">
+                <li id="analysisStepRead">读取</li>
+                <li id="analysisStepAnalyze">分析</li>
+                <li id="analysisStepRender">生成</li>
+              </ol>
+            </div>
+            <div id="viewHud" class="view-hud" role="group" aria-label="预览视图缩放">
+              <button id="zoomOutBtn" class="view-hud-btn" type="button" title="缩小预览（Ctrl+-）" aria-label="缩小预览">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+              </button>
+              <span id="zoomPercent" class="view-hud-percent" aria-live="polite">100%</span>
+              <button id="zoomInBtn" class="view-hud-btn" type="button" title="放大预览（Ctrl++）" aria-label="放大预览">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <span class="view-hud-divider" aria-hidden="true"></span>
+              <button id="zoomResetBtn" class="view-hud-reset" type="button" title="重置视图（Ctrl+0）" aria-label="重置预览视图">重置</button>
+            </div>
+          </div>
+
+          <div class="transport">
+            <button id="playBtn" class="play-btn" type="button" disabled title="播放 / 暂停（空格）">
+              <span id="playIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>
+            </button>
+            <div class="time" id="timeNow">00:00.00</div>
+            <input id="seek" class="seek" type="range" min="0" max="1000" value="0" step="1" disabled aria-label="播放进度" />
+            <div class="time time-total" id="timeTotal">00:00.00</div>
+            <button id="loopBtn" class="icon-btn transport-icon" type="button" title="循环播放" aria-label="循环播放">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </button>
+          </div>
+        </main>
+
+        <aside class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">参数</div>
+              <div class="panel-sub">所有调整实时生效 · 数值可直接输入</div>
+            </div>
+            <button id="panelResetBtn" class="icon-btn" type="button" title="恢复默认" aria-label="恢复默认参数">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg>
+            </button>
+          </div>
+
+          <div class="panel-scroll">
+            <section class="control-section">
+              <button class="section-heading" type="button" aria-expanded="true">
+                <span>频段与反应</span>
+                <span class="section-chevron" aria-hidden="true">‹</span>
+              </button>
+              <div class="section-body">
+                <div class="section-body-inner">
+
+              <div class="control">
+                <div class="control-head"><span>柱子数量</span><span class="value-editor" data-for="barCount"><input class="value-input" id="barCountValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="barCount 数值" /><span class="value-unit" id="barCountUnit"></span></span></div>
+                <input id="barCount" type="range" min="8" max="128" step="1" value="64" aria-label="柱子数量" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>最低频率</span><span class="value-editor" data-for="freqLow"><input class="value-input" id="freqLowValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="freqLow 数值" /><span class="value-unit" id="freqLowUnit"></span></span></div>
+                <input id="freqLow" type="range" min="20" max="1000" step="5" value="40" aria-label="最低频率" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>最高频率</span><span class="value-editor" data-for="freqHigh"><input class="value-input" id="freqHighValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="freqHigh 数值" /><span class="value-unit" id="freqHighUnit"></span></span></div>
+                <input id="freqHigh" type="range" min="1000" max="20000" step="100" value="16000" aria-label="最高频率" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>频率刻度</span><span class="control-hint" id="frequencyScaleHint">听感均匀 · 低频更细</span></div>
+                <div class="segmented segmented-small segmented-inline" id="frequencyScaleControl">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button class="seg-btn is-active" data-frequency-scale="log" type="button" aria-pressed="true">对数</button>
+                  <button class="seg-btn" data-frequency-scale="linear" type="button" aria-pressed="false">线性</button>
+                </div>
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>高频增益</span><span class="value-editor" data-for="highFrequencyGain"><input class="value-input" id="highFrequencyGainValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="highFrequencyGain 数值" /><span class="value-unit" id="highFrequencyGainUnit"></span></span></div>
+                <input id="highFrequencyGain" type="range" min="0" max="1.5" step="0.01" value="0.35" aria-label="高频增益" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>响应倾斜</span><span class="value-editor" data-for="responseTilt"><input class="value-input" id="responseTiltValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="responseTilt 数值" /><span class="value-unit" id="responseTiltUnit"></span></span></div>
+                <input id="responseTilt" type="range" min="-12" max="12" step="0.5" value="0" aria-label="响应倾斜" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>响应对比</span><span class="value-editor" data-for="responseGamma"><input class="value-input" id="responseGammaValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="responseGamma 数值" /><span class="value-unit" id="responseGammaUnit"></span></span></div>
+                <input id="responseGamma" type="range" min="0.35" max="3" step="0.05" value="1" aria-label="响应对比" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>底噪门限</span><span class="value-editor" data-for="responseGate"><input class="value-input" id="responseGateValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="responseGate 数值" /><span class="value-unit" id="responseGateUnit"></span></span></div>
+                <input id="responseGate" type="range" min="0" max="0.6" step="0.005" value="0" aria-label="底噪门限" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>灵敏度</span><span class="value-editor" data-for="sensitivity"><input class="value-input" id="sensitivityValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="sensitivity 数值" /><span class="value-unit" id="sensitivityUnit"></span></span></div>
+                <input id="sensitivity" type="range" min="0.2" max="3" step="0.05" value="1" aria-label="灵敏度" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>起音</span><span class="value-editor" data-for="attackMs"><input class="value-input" id="attackMsValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="attackMs 数值" /><span class="value-unit" id="attackMsUnit"></span></span></div>
+                <input id="attackMs" type="range" min="2" max="120" step="1" value="15" aria-label="起音" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>释放</span><span class="value-editor" data-for="releaseMs"><input class="value-input" id="releaseMsValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="releaseMs 数值" /><span class="value-unit" id="releaseMsUnit"></span></span></div>
+                <input id="releaseMs" type="range" min="40" max="800" step="5" value="220" aria-label="释放" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>相邻过渡</span><span class="value-editor" data-for="barTransition"><input class="value-input" id="barTransitionValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="barTransition 数值" /><span class="value-unit" id="barTransitionUnit"></span></span></div>
+                <input id="barTransition" type="range" min="0" max="1" step="0.01" value="0.35" aria-label="相邻过渡" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>同步偏移</span><span class="value-editor" data-for="syncOffsetMs"><input class="value-input" id="syncOffsetMsValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="syncOffsetMs 数值" /><span class="value-unit" id="syncOffsetMsUnit"></span></span></div>
+                <input id="syncOffsetMs" type="range" min="-100" max="100" step="1" value="0" aria-label="同步偏移" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>波形窗口</span><span class="value-editor" data-for="waveformWindow"><input class="value-input" id="waveformWindowValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="waveformWindow 数值" /><span class="value-unit" id="waveformWindowUnit"></span></span></div>
+                <input id="waveformWindow" type="range" min="0.8" max="6" step="0.1" value="2.4" aria-label="波形窗口" />
+              </div>
+
+                </div>
+              </div>
+            </section>
+
+            <section class="control-section">
+              <button class="section-heading" type="button" aria-expanded="true">
+                <span>尺寸与位置</span>
+                <span class="section-chevron" aria-hidden="true">‹</span>
+              </button>
+              <div class="section-body">
+                <div class="section-body-inner">
+
+              <div class="control">
+                <div class="control-head"><span>宽度模式</span></div>
+                <div class="segmented segmented-small" id="layoutControl">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button class="seg-btn is-active" data-layout="fit" type="button" aria-pressed="true">贴合宽度</button>
+                  <button class="seg-btn" data-layout="expand" type="button" aria-pressed="false">随柱数扩展</button>
+                </div>
+              </div>
+
+              <div class="control hidden" id="slotWidthControl">
+                <div class="control-head"><span>固定槽宽</span><span class="value-editor" data-for="slotWidthPx"><input class="value-input" id="slotWidthPxValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="slotWidthPx 数值" /><span class="value-unit" id="slotWidthPxUnit"></span></span></div>
+                <input id="slotWidthPx" type="range" min="3" max="16" step="0.5" value="8" aria-label="固定槽宽" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>整体宽度</span><span class="value-editor" data-for="widthScale"><input class="value-input" id="widthScaleValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="widthScale 数值" /><span class="value-unit" id="widthScaleUnit"></span></span></div>
+                <input id="widthScale" type="range" min="0.3" max="1" step="0.01" value="0.9" aria-label="整体宽度" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>粗细</span><span class="value-editor" data-for="barWidth"><input class="value-input" id="barWidthValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="barWidth 数值" /><span class="value-unit" id="barWidthUnit"></span></span></div>
+                <input id="barWidth" type="range" min="0.1" max="1" step="0.01" value="0.65" aria-label="粗细" />
+              </div>
+
+              <label class="toggle-row compact">
+                <input id="fixedBarWidth" type="checkbox" />
+                <span class="toggle-track"><span></span></span>
+                <span>固定柱宽（高柱数不继续变细）</span>
+              </label>
+
+              <div class="control">
+                <div class="control-head"><span>圆角</span><span class="value-editor" data-for="cornerRadius"><input class="value-input" id="cornerRadiusValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="cornerRadius 数值" /><span class="value-unit" id="cornerRadiusUnit"></span></span></div>
+                <input id="cornerRadius" type="range" min="0" max="64" step="1" value="10" aria-label="圆角" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>高度上限</span><span class="value-editor" data-for="maxHeight"><input class="value-input" id="maxHeightValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="maxHeight 数值" /><span class="value-unit" id="maxHeightUnit"></span></span></div>
+                <input id="maxHeight" type="range" min="0.01" max="1" step="0.005" value="0.8" aria-label="高度上限" />
+              </div>
+
+              <label class="toggle-row compact">
+                <input id="heightLimit" type="checkbox" checked />
+                <span class="toggle-track"><span></span></span>
+                <span>启用高度上限</span>
+              </label>
+
+              <div class="control">
+                <div class="control-head"><span id="verticalLabel">底部距离</span><span class="value-editor" data-for="verticalPosition"><input class="value-input" id="verticalPositionValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="verticalPosition 数值" /><span class="value-unit" id="verticalPositionUnit"></span></span></div>
+                <input id="verticalPosition" type="range" min="0" max="0.9" step="0.01" value="0.12" aria-label="底部距离" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>水平位置</span></div>
+                <div class="segmented segmented-small segmented-three" id="alignControl">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button class="seg-btn" data-align="left" type="button" aria-pressed="false">左</button>
+                  <button class="seg-btn is-active" data-align="center" type="button" aria-pressed="true">中</button>
+                  <button class="seg-btn" data-align="right" type="button" aria-pressed="false">右</button>
+                </div>
+              </div>
+
+              <label class="toggle-row">
+                <input id="showBaseline" type="checkbox" />
+                <span class="toggle-track"><span></span></span>
+                <span>显示虚线基线</span>
+              </label>
+
+                </div>
+              </div>
+            </section>
+
+            <section class="control-section">
+              <button class="section-heading" type="button" aria-expanded="true">
+                <span>颜色</span>
+                <span class="section-chevron" aria-hidden="true">‹</span>
+              </button>
+              <div class="section-body">
+                <div class="section-body-inner">
+
+              <div class="segmented segmented-small" id="colorModeControl">
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button class="seg-btn is-active" data-color-mode="gradient" type="button" aria-pressed="true">双色渐变</button>
+                <button class="seg-btn" data-color-mode="solid" type="button" aria-pressed="false">单色</button>
+              </div>
+
+              <div class="color-row">
+                <div class="color-label">
+                  <span class="color-dot" id="color1Dot"></span>
+                  <span id="color1Label">颜色 A</span>
+                </div>
+                <input id="color1" type="color" value="#00e5ff" aria-label="颜色 A" />
+                <input id="color1Hex" class="hex-input" type="text" value="#00E5FF" maxlength="7" aria-label="颜色 A 十六进制" />
+              </div>
+
+              <div class="color-row" id="color2Row">
+                <div class="color-label">
+                  <span class="color-dot" id="color2Dot"></span>
+                  <span>颜色 B</span>
+                </div>
+                <input id="color2" type="color" value="#ff3d8b" aria-label="颜色 B" />
+                <input id="color2Hex" class="hex-input" type="text" value="#FF3D8B" maxlength="7" aria-label="颜色 B 十六进制" />
+              </div>
+
+              <div class="palette-block">
+                <div class="palette-head"><span>日推推荐</span><span>点击应用双色</span></div>
+                <div class="palette-grid" id="paletteGrid"></div>
+              </div>
+
+              <div class="control" id="gradientAngleControl">
+                <div class="control-head"><span>渐变角度</span><span class="value-editor" data-for="gradientAngle"><input class="value-input" id="gradientAngleValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="gradientAngle 数值" /><span class="value-unit" id="gradientAngleUnit"></span></span></div>
+                <input id="gradientAngle" type="range" min="0" max="360" step="1" value="0" aria-label="渐变角度" />
+              </div>
+
+              <div class="control">
+                <div class="control-head"><span>不透明度</span><span class="value-editor" data-for="opacity"><input class="value-input" id="opacityValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="opacity 数值" /><span class="value-unit" id="opacityUnit"></span></span></div>
+                <input id="opacity" type="range" min="0.1" max="1" step="0.01" value="1" aria-label="不透明度" />
+              </div>
+
+                </div>
+              </div>
+            </section>
+
+            <div class="panel-note">
+              导出的是透明背景素材。颜色、粗细、圆角、高度都会按最终分辨率等比缩放。
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="statusbar">
+        <div id="statusText">准备就绪</div>
+        <div class="status-right">
+          <span id="formatHint">默认导出：MOV / QTRLE + Alpha</span>
+          <span class="status-sep"></span>
+          <span id="appVersion">v0.1.0</span>
+        </div>
+      </footer>
+    </div>
+
+    <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="导出透明视频">
+      <div class="modal">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title">导出透明视频</div>
+            <div class="modal-sub">16:9 · 带 Alpha 通道 · 可直接叠加</div>
+          </div>
+          <button id="exportCloseBtn" class="icon-btn" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <label class="field">
+            <span class="field-label">格式</span>
+            <select id="exportFormat" class="select">
+              <option value="qtrle">MOV / QTRLE + Alpha（通用，推荐）</option>
+              <option value="prores">MOV / ProRes 4444 + Alpha（AE/PR 高质量）</option>
+              <option value="png">PNG 序列 + Alpha（兜底）</option>
+            </select>
+          </label>
+          <div id="compatNote" class="compat-note"></div>
+
+          <div class="field-grid">
+            <label class="field">
+              <span class="field-label">分辨率</span>
+              <select id="exportResolution" class="select">
+                <option value="1920x1080">1920 × 1080（1080p）</option>
+                <option value="2560x1440">2560 × 1440（2K）</option>
+                <option value="3840x2160">3840 × 2160（4K）</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">帧率</span>
+              <select id="exportFps" class="select">
+                <option value="60">60 fps</option>
+                <option value="30">30 fps</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="customResolution" class="field-grid hidden">
+            <label class="field">
+              <span class="field-label">宽度</span>
+              <input id="customWidth" class="input" type="number" min="320" max="7680" step="2" value="1920" />
+            </label>
+            <label class="field">
+              <span class="field-label">高度</span>
+              <input id="customHeight" class="input" type="number" min="180" max="4320" step="2" value="1080" />
+            </label>
+          </div>
+
+          <div class="field-grid">
+            <label class="field">
+              <span class="field-label">导出范围</span>
+              <select id="exportRange" class="select">
+                <option value="full">整首音频</option>
+                <option value="custom">自定义片段</option>
+              </select>
+            </label>
+            <div class="field">
+              <span class="field-label">输出</span>
+              <button id="choosePathBtn" class="btn btn-soft full-width" type="button">选择输出位置</button>
+            </div>
+          </div>
+
+          <div id="rangeFields" class="field-grid hidden">
+            <label class="field">
+              <span class="field-label">开始（秒）</span>
+              <input id="rangeStart" class="input" type="number" min="0" step="0.1" value="0" />
+            </label>
+            <label class="field">
+              <span class="field-label">结束（秒）</span>
+              <input id="rangeEnd" class="input" type="number" min="0" step="0.1" value="0" />
+            </label>
+          </div>
+
+          <div class="path-box">
+            <span id="outputPathText" class="path-text">尚未选择输出位置</span>
+          </div>
+
+          <div id="estimate" class="estimate"></div>
+          <div id="exportWarning" class="warning hidden"></div>
+
+          <div id="exportProgressWrap" class="export-progress">
+            <div class="progress-track"><span id="exportProgressBar"></span></div>
+            <div class="progress-meta">
+              <span id="exportProgressText">0%</span>
+              <span id="exportProgressFrames"></span>
+            </div>
+          </div>
+
+          <div id="exportResult" class="export-result">
+            <div class="result-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+            <div>
+              <div class="result-title">导出完成</div>
+              <div id="resultPath" class="result-path"></div>
+            </div>
+            <button id="openFolderBtn" class="btn btn-soft" type="button">打开位置</button>
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button id="exportCancelBtn" class="btn btn-ghost" type="button">取消</button>
+          <button id="exportStartBtn" class="btn btn-primary" type="button">开始导出</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="presetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="保存预设">
+      <div class="modal modal-small">
+        <div class="modal-head">
+          <div class="modal-title">保存预设</div>
+          <button id="presetCloseBtn" class="icon-btn" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="field">
+            <span class="field-label">预设名称</span>
+            <input id="presetNameInput" class="input" type="text" maxlength="40" placeholder="例如：氛围渐变 01" />
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button id="presetCancelBtn" class="btn btn-ghost" type="button">取消</button>
+          <button id="presetConfirmBtn" class="btn btn-primary" type="button">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="外观设置">
+      <div class="modal modal-small settings-modal">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title">外观设置</div>
+            <div class="modal-sub">界面主题 · 不影响导出素材</div>
+          </div>
+          <button id="settingsCloseBtn" class="icon-btn" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body settings-body">
+          <div class="settings-label">界面主题</div>
+          <div class="theme-grid" id="themeGrid">
+            <button class="theme-card" data-theme="graphite" type="button" aria-pressed="false">
+              <span class="theme-swatches">
+                <span class="theme-swatch" style="--s1:#16191c;--s2:#810068"></span>
+                <span class="theme-swatch" style="--s1:#d58bc9;--s2:#2a3036"></span>
+              </span>
+              <span class="theme-card-copy">
+                <span class="theme-card-title">深色 · 主界面</span>
+                <span class="theme-card-sub">微信暗色 + 深紫强调</span>
+              </span>
+            </button>
+            <button class="theme-card" data-theme="bili" type="button" aria-pressed="false">
+              <span class="theme-swatches">
+                <span class="theme-swatch" style="--s1:#fb7299;--s2:#ff9eb5"></span>
+                <span class="theme-swatch" style="--s1:#ff9eb5;--s2:#fb7299"></span>
+              </span>
+              <span class="theme-card-copy">
+                <span class="theme-card-title">夜航 · 粉</span>
+                <span class="theme-card-sub">B 站式深灰 + 樱粉</span>
+              </span>
+            </button>
+            <button class="theme-card" data-theme="wechat" type="button" aria-pressed="false">
+              <span class="theme-swatches">
+                <span class="theme-swatch" style="--s1:#07c160;--s2:#95ec69"></span>
+                <span class="theme-swatch" style="--s1:#95ec69;--s2:#07c160"></span>
+              </span>
+              <span class="theme-card-copy">
+                <span class="theme-card-title">青柠 · 绿</span>
+                <span class="theme-card-sub">微信式深灰 + 青绿</span>
+              </span>
+            </button>
+            <button class="theme-card" data-theme="amber" type="button" aria-pressed="false">
+              <span class="theme-swatches">
+                <span class="theme-swatch" style="--s1:#d6b36a;--s2:#c98f7a"></span>
+                <span class="theme-swatch" style="--s1:#e8d3a8;--s2:#d6b36a"></span>
+              </span>
+              <span class="theme-card-copy">
+                <span class="theme-card-title">暖棕 · 胶片</span>
+                <span class="theme-card-sub">低饱和暖灰 + 沙金</span>
+              </span>
+            </button>
+            <button class="theme-card" data-theme="paper" type="button" aria-pressed="false">
+              <span class="theme-swatches">
+                <span class="theme-swatch" style="--s1:#ffffff;--s2:#810068"></span>
+                <span class="theme-swatch" style="--s1:#eef1f5;--s2:#bec7d3"></span>
+              </span>
+              <span class="theme-card-copy">
+                <span class="theme-card-title">亮色 · 工作台</span>
+                <span class="theme-card-sub">冷白冷灰 + 深紫强调</span>
+              </span>
+              <span class="theme-chip">浅色</span>
+            </button>
+          </div>
+          <div class="settings-note">
+            主题只改变软件界面。导出素材的透明度、颜色仍由右侧“颜色”和“日推推荐”控制。
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button id="settingsCloseBtnFoot" class="btn btn-ghost" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <audio id="audioEl" preload="auto"></audio>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

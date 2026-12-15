@@ -1,0 +1,12 @@
+Spectrum Studio includes FFmpeg.
+
+FFmpeg is licensed under the GNU General Public License version 3 (GPLv3)
+for this bundled build. FFmpeg source and license information:
+https://ffmpeg.org/
+https://ffmpeg.org/legal.html
+
+The bundled ffmpeg.exe was obtained from an existing local installation
+and is used only as a separate command-line executable by Spectrum Studio.
+It is not linked into the Spectrum Studio application code.
+
+The Spectrum Studio application code is provided under the MIT license.

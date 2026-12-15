@@ -1,0 +1,63 @@
+# ADI Silhouette
+
+**让声音，留下剪影。**
+
+ADI Silhouette 是一款为 Windows 打造的音频频谱 / 波形可视化工具：导入一首歌，实时调出喜欢的频谱形态，导出带透明通道的 MOV 或 PNG 序列，直接叠到封面、视频或 PV 上。
+
+由 **ADI-M（会怪叫的AD钙奶）** 制作，来自 **枢燃音乐 (ADI)**。
+
+## 功能
+
+- 导入 MP3 / WAV / FLAC / M4A，自动分析 60fps 频谱
+- 频谱模式：底部横向柱状、上下镜像柱状
+- 波形模式：时域波形、起音 / 释放、同步偏移、节拍脉冲
+- 可调：颜色、单色 / 双色渐变、柱宽、粗细、圆角、高度、柱数、频率范围、灵敏度、平滑与频响曲线
+- 可视化预览：拖动吸附、滚轮缩放、平移画面、尺寸读数
+- 导出 16:9：1080p / 2K / 4K，30 / 60fps
+- 默认 **MOV / QTRLE + Alpha**，可选 ProRes 4444 + Alpha、PNG 序列 + Alpha
+- 预设保存 / 加载，自动记住上次参数与界面主题
+- 原生界面：深色主线和浅色「纸感 · 编辑」主题
+
+## 目录结构
+
+- `main.js` — Electron 主进程
+- `preload.js` — 安全桥接
+- `renderer/` — 界面、预览、交互
+- `shared/` — 频谱分析、布局、绘制算法
+- `main/` — FFmpeg 转码、导出 Worker、预设读写
+- `docs/THIRD_PARTY_NOTICES.txt` — 第三方组件声明
+
+## 开发
+
+```powershell
+pnpm install
+pnpm start
+```
+
+需要 Node.js 22+ 和 pnpm。
+
+导出功能使用 FFmpeg。开发时需要把 FFmpeg 放到：
+
+```text
+resources/ffmpeg.exe
+```
+
+FFmpeg 二进制不提交进仓库。
+
+## 构建
+
+```powershell
+pnpm dist
+```
+
+便携版 EXE 会输出到 `dist/`。
+
+## 致谢
+
+- 名称中的「剪影」来自 ADI-M 的签名：**为何我只能想起你的剪影，甚至是一片混沌。**
+- 团队：**枢燃音乐 (ADI)**
+- 作者：**ADI-M（会怪叫的AD钙奶）**
+
+## License
+
+MIT
