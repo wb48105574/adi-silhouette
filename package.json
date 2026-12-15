@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "description": "Audio spectrum visualizer for transparent video export",
   "main": "main.js",
-  "author": "ADI-M (枢燃音乐)",
   "license": "MIT",
   "scripts": {
     "start": "electron .",

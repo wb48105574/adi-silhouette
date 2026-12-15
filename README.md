@@ -4,7 +4,9 @@
 
 ADI Silhouette 是一款为 Windows 打造的音频频谱 / 波形可视化工具：导入一首歌，实时调出喜欢的频谱形态，导出带透明通道的 MOV 或 PNG 序列，直接叠到封面、视频或 PV 上。
 
-由 **ADI-M（会怪叫的AD钙奶）** 制作，来自 **枢燃音乐 (ADI)**。
+## 下载
+
+最新正式版安装包和免安装压缩包见 [Releases](https://github.com/wb48105574/adi-silhouette/releases)。
 
 ## 功能
 
@@ -51,12 +53,6 @@ pnpm dist
 ```
 
 便携版 EXE 会输出到 `dist/`。
-
-## 致谢
-
-- 名称中的「剪影」来自 ADI-M 的签名：**为何我只能想起你的剪影，甚至是一片混沌。**
-- 团队：**枢燃音乐 (ADI)**
-- 作者：**ADI-M（会怪叫的AD钙奶）**
 
 ## License
 
