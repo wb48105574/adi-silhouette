@@ -6,36 +6,23 @@ ADI Silhouette 是一款为 Windows 打造的音频频谱 / 波形可视化工�
 
 ## 下载
 
-请选择离你最近、能正常访问的线路。两条线路的文件内容完全相同，SHA256 见下方。
+中国大陆直连 GitHub 附件经常超时或失败，请优先使用下面的**加速链接**。它们转发自同一个 GitHub 文件，内容与官方完全一致（SHA256 见下）。若加速线路临时不可用，可再试备用线路或 GitHub 原始链接。
 
-| 线路 | 说明 | 文件 |
-| --- | --- | --- |
-| GitHub（海外 / 有代理） | 官方原始发布，权威来源 | [安装版 Setup.exe](https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-Setup.exe) · [免安装版 portable.zip](https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-portable.zip) |
-| Gitee（中国大陆推荐） | 国内直连，速度快；因 Gitee 单附件上限 100 MB，安装包拆成 2 个分卷 | [Gitee Release 页面](https://gitee.com/adi-m/adi-silhouette/releases/tag/v0.1.0) |
+**安装版 Setup.exe**（安装后从桌面「ADI Silhouette」打开）
 
-### Gitee 分卷下载与合并
+- [加速线路 1](https://ghfast.top/https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-Setup.exe) · [加速线路 2](https://gh-proxy.org/https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-Setup.exe) · [GitHub 原始链接](https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-Setup.exe)
 
-Gitee 镜像提供以下附件（可直接点击下载）：
+**免安装版 portable.zip**（解压后运行 `ADI Silhouette.exe`，无需安装）
 
-- 安装版分卷：[adi-silhouette-v0.1.0-Setup.exe.part1](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-Setup.exe.part1) · [.part2](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-Setup.exe.part2)
-- 免安装版分卷：[adi-silhouette-v0.1.0-portable.zip.part1](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-portable.zip.part1) · [.part2](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-portable.zip.part2)
-- 合并脚本：[merge-setup.bat](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/merge-setup.bat) · [merge-portable.bat](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/merge-portable.bat)
-- 校验文件：[SHA256SUMS-gitee.txt](https://gitee.com/adi-m/adi-silhouette/releases/download/v0.1.0/SHA256SUMS-gitee.txt)
+- [加速线路 1](https://ghfast.top/https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-portable.zip) · [加速线路 2](https://gh-proxy.org/https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-portable.zip) · [GitHub 原始链接](https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/adi-silhouette-v0.1.0-portable.zip)
 
-把同一组的两个分卷放到同一个文件夹，双击对应的合并脚本即可：
+**校验文件 SHA256SUMS-v0.1.0.txt**：[加速下载](https://ghfast.top/https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/SHA256SUMS-v0.1.0.txt) · [GitHub 原始链接](https://github.com/wb48105574/adi-silhouette/releases/download/v0.1.0/SHA256SUMS-v0.1.0.txt)
 
-- `merge-setup.bat` → 生成 `adi-silhouette-v0.1.0-Setup.exe`
-- `merge-portable.bat` → 生成 `adi-silhouette-v0.1.0-portable.zip`
-
-脚本会自动合并并校验 SHA256，校验通过才可以使用。也可以手动合并：
-
-```bat
-copy /b adi-silhouette-v0.1.0-Setup.exe.part1 + adi-silhouette-v0.1.0-Setup.exe.part2 adi-silhouette-v0.1.0-Setup.exe
-```
+海外用户或已配置代理时，直接用 GitHub 原始链接即可。所有正式版本见 [Releases](https://github.com/wb48105574/adi-silhouette/releases)。
 
 ### 校验
 
-合并后的完整文件 SHA256：
+下载完成后可核对 SHA256：
 
 ```
 56df9a48391a22be9f3add958f499be630ac11494c16abe2ce2cd71832087e0c  adi-silhouette-v0.1.0-Setup.exe
@@ -47,8 +34,6 @@ Windows 校验命令（PowerShell）：
 ```powershell
 Get-FileHash -Algorithm SHA256 .\adi-silhouette-v0.1.0-Setup.exe
 ```
-
-国内网络直连 GitHub Release 附件经常超时或只有几十 KB/s，这不是文件损坏。国内用户请优先使用 Gitee 线路；海外用户使用 GitHub 线路即可。
 
 ## 功能
 
