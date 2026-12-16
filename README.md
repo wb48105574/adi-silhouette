@@ -12,6 +12,7 @@ ADI Silhouette 是一款为 Windows 打造的音频频谱 / 波形可视化工�
   - 选择「下载并安装到」的文件夹（默认 `%LOCALAPPDATA%\ADISilhouette`，可直接输入或浏览选择）；
   - 选择是否创建桌面快捷方式（默认勾选）；
   - 选择安装完成后是否打开 ADI Silhouette（默认勾选）。
+  安装完成后，原窗口会显示「安装完成。」和「确定」按钮，不会另弹完成对话框；点击「确定」后关闭窗口，若勾选了「安装完成后打开 ADI Silhouette」则同时启动软件。
 - **免安装完整包**：`adi-silhouette-portable.7z`，约 109 MiB。使用 7-Zip / Bandizip 解压后运行 `ADI Silhouette.exe`，不写注册表，不创建快捷方式。
 
 同一 Release 里还提供 `SHA256SUMS.txt`，可用于核对下载文件的完整性。

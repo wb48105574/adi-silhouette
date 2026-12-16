@@ -38,4 +38,5 @@ GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-asset
 - 用 Windows 自带 `tar.exe -xf release\\adi-silhouette-portable.7z` 解压，确认 `ADISilhouette/version.txt` 是正式版本号，`renderer/app.js` 没有 Beta 功能开关。
 - 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`、`/dir:<path>`、`/no-shortcut`、`/launch`、`/no-launch`，可用本地 HTTP 服务测试断点续传与 SHA-256 校验。
 - 安装向导应显示「下载并安装到」「创建桌面快捷方式」（默认勾选）和「安装完成后打开 ADI Silhouette」（默认勾选）三项；选择已有其他文件的目录时必须拒绝覆盖，不能删除用户文件。
+- 安装完成后不应弹出独立完成 MessageBox；原窗口应显示「安装完成。」与「确定」按钮。点击「确定」才关闭窗口：若勾选「安装完成后打开 ADI Silhouette」，此时才启动软件；未勾选则直接关闭、不启动。未点击确定直接关闭窗口时不应启动软件。
 - 创建桌面快捷方式时更新用户桌面的 `ADI Silhouette.lnk`；取消勾选时不要创建或改动已有快捷方式。安装应保留 `%APPDATA%\\ADI Silhouette\\presets.json` 中的用户预设。

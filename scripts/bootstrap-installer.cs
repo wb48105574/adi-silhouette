@@ -278,23 +278,7 @@ internal sealed class InstallerCore
             }
             log("Installed to " + target);
             TryDeleteFile(verifiedPath);
-            SetStatus(options.NoLaunch ? "安装完成。" : "安装完成，正在启动 ADI Silhouette…");
-            if (!options.NoLaunch)
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(Path.Combine(target, "ADI Silhouette.exe"))
-                    {
-                        WorkingDirectory = target,
-                        UseShellExecute = true
-                    });
-                }
-                catch (Exception ex)
-                {
-                    log("Launch failed: " + ex.Message);
-                    throw new IOException("安装已完成，但启动应用失败。请从桌面快捷方式手动打开。\n" + ex.Message);
-                }
-            }
+            SetStatus("安装完成。");
         }
         finally
         {
@@ -743,6 +727,9 @@ internal sealed class InstallerForm : Form
     private volatile bool cancelRequested;
     private volatile bool running;
     private volatile WebRequest activeRequest;
+    private bool installCompleted;
+    private string installedPath = "";
+    private bool launchOnConfirm;
 
     public InstallerForm(Options options)
     {
@@ -895,7 +882,18 @@ internal sealed class InstallerForm : Form
         cancelButton.Cursor = Cursors.Hand;
         cancelButton.Click += delegate
         {
-            if (running) RequestCancel(); else Close();
+            if (running)
+            {
+                RequestCancel();
+            }
+            else if (installCompleted)
+            {
+                FinishInstallation();
+            }
+            else
+            {
+                Close();
+            }
         };
         Controls.Add(cancelButton);
 
@@ -921,7 +919,7 @@ internal sealed class InstallerForm : Form
 
     private void BrowseForLocation()
     {
-        if (running) return;
+        if (running || installCompleted) return;
         using (FolderBrowserDialog dialog = new FolderBrowserDialog())
         {
             dialog.Description = "选择 ADI Silhouette 的安装文件夹";
@@ -1037,19 +1035,32 @@ internal sealed class InstallerForm : Form
             Ui(delegate
             {
                 progressPanel.Value = 100;
-                statusLabel.Text = options.NoLaunch
-                    ? "安装完成。ADI Silhouette 已安装。"
-                    : "安装完成。ADI Silhouette 已启动。";
-                cancelButton.Text = "关闭";
-                // The original handler sees !running and closes the form.
                 if (options.Silent)
                 {
+                    if (!options.NoLaunch)
+                    {
+                        LaunchInstalledApp(options.InstallDir);
+                    }
                     Close();
+                    return;
                 }
-                else
-                {
-                    CancelEarlyClose(this);
-                }
+                installedPath = options.InstallDir;
+                launchOnConfirm = !options.NoLaunch;
+                installCompleted = true;
+                statusLabel.Text = "安装完成。";
+                detailLabel.Text =
+                    "已安装到：" + options.InstallDir +
+                    (options.DesktopShortcut ? "  ·  桌面快捷方式已更新" : "  ·  未创建桌面快捷方式");
+                installButton.Visible = false;
+                cancelButton.Bounds = new Rectangle(32, 384, 150, 36);
+                cancelButton.Text = "确定";
+                cancelButton.Enabled = true;
+                cancelButton.BackColor = Color.FromArgb(198, 108, 188);
+                cancelButton.ForeColor = Color.White;
+                cancelButton.FlatAppearance.BorderSize = 0;
+                cancelButton.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+                AcceptButton = cancelButton;
+                cancelButton.Focus();
             });
         }
         catch (OperationCanceledException)
@@ -1094,20 +1105,48 @@ internal sealed class InstallerForm : Form
         }
     }
 
-    private void CancelEarlyClose(Form form)
+    private void FinishInstallation()
     {
-        form.CancelButton = cancelButton;
-        // Once installation succeeds, let the user close the window themselves.
-        MessageBox.Show(
-            form,
-            "安装完成。\n\nADI Silhouette 已安装到：\n" + options.InstallDir + "\n\n" +
-            (options.NoLaunch ? "" : "应用已启动。\n") +
-            (options.DesktopShortcut ? "桌面快捷方式已更新。\n" : "未创建桌面快捷方式。\n") +
-            "你的预设和个人数据不会被改动。",
-            "ADI Silhouette 安装引导",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
-        form.Close();
+        if (!installCompleted) return;
+        installCompleted = false;
+        try
+        {
+            if (launchOnConfirm && installedPath.Length > 0)
+            {
+                InstallerCore.WriteLog("User confirmed. Launching installed app.");
+                LaunchInstalledApp(installedPath);
+            }
+            else
+            {
+                InstallerCore.WriteLog("User confirmed. Closing without launch.");
+            }
+        }
+        finally
+        {
+            Close();
+        }
+    }
+
+    private void LaunchInstalledApp(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(Path.Combine(target, "ADI Silhouette.exe"))
+            {
+                WorkingDirectory = target,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            InstallerCore.WriteLog("Launch failed: " + ex);
+            MessageBox.Show(
+                this,
+                "安装已完成，但启动应用失败。请从桌面快捷方式手动打开。\n\n" + ex.Message,
+                "ADI Silhouette",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
     }
 
     private void RequestCancel()
