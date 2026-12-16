@@ -1,7 +1,7 @@
 // ADI Silhouette - official download bootstrap installer
 // Small WinForms launcher: downloads the portable 7z from the GitHub Release
 // page with HTTP Range resume, verifies its SHA-256, extracts it with tar.exe
-// and installs it under %LOCALAPPDATA%\ADISilhouette.
+// and installs it under %LOCALAPPDATA%\ADISilhouette (or a user-chosen folder).
 //
 // Build:
 //   csc /target:winexe /codepage:65001 /out:release\ADI-Silhouette-Setup.exe
@@ -14,6 +14,8 @@
 //   /payload:<name>      override payload file name (default: adi-silhouette-portable.7z)
 //   /checksums:<name>    override checksum file name (default: SHA256SUMS.txt)
 //   /no-launch           do not start the app after a silent install (for tests)
+//   /dir:<path>          install to a custom folder
+//   /no-shortcut         do not create/update the desktop shortcut
 
 using System;
 using System.Diagnostics;
@@ -30,6 +32,8 @@ internal sealed class Options
 {
     public bool Silent;
     public bool NoLaunch;
+    public string InstallDir = "";
+    public bool DesktopShortcut = true;
     public string BaseUrl = "https://github.com/wb48105574/adi-silhouette/releases/latest/download/";
     public string PayloadName = "adi-silhouette-portable.7z";
     public string ChecksumName = "SHA256SUMS.txt";
@@ -71,6 +75,20 @@ internal sealed class Options
             else if (a.StartsWith("/checksums:", StringComparison.OrdinalIgnoreCase))
             {
                 o.ChecksumName = a.Substring(11);
+            }
+            else if (a.StartsWith("/dir:", StringComparison.OrdinalIgnoreCase))
+            {
+                o.InstallDir = a.Substring(5).Trim().Trim('"');
+            }
+            else if (a.Equals("/no-shortcut", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--no-shortcut", StringComparison.OrdinalIgnoreCase))
+            {
+                o.DesktopShortcut = false;
+            }
+            else if (a.Equals("/shortcut", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--shortcut", StringComparison.OrdinalIgnoreCase))
+            {
+                o.DesktopShortcut = true;
             }
         }
         return o;
@@ -126,6 +144,61 @@ internal sealed class InstallerCore
         }
     }
 
+    public static string ResolveInstallDirectory(string raw, out string error)
+    {
+        error = null;
+        string text = (raw ?? "").Trim().Trim('"');
+        if (text.Length == 0) text = InstallDirectory;
+        string full;
+        try
+        {
+            full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(text));
+        }
+        catch (Exception ex)
+        {
+            error = "安装位置无效：" + ex.Message;
+            return null;
+        }
+
+        string root = Path.GetPathRoot(full) ?? "";
+        if (full.TrimEnd('\\', '/').Equals(root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+        {
+            error = "不能直接安装到磁盘根目录，请选择一个文件夹。";
+            return null;
+        }
+        if (full.Length > 220)
+        {
+            error = "安装位置太长了，请选择一个更短的路径。";
+            return null;
+        }
+
+        try
+        {
+            if (Directory.Exists(full))
+            {
+                bool empty = Directory.GetFileSystemEntries(full).Length == 0;
+                bool looksLikeUs = File.Exists(Path.Combine(full, "ADI Silhouette.exe"));
+                if (!empty && !looksLikeUs)
+                {
+                    error =
+                        "所选文件夹里已经有其他文件。\n为了不误删你的文件，请选择一个新的或空的文件夹。";
+                    return null;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "无法访问所选安装位置：" + ex.Message;
+            return null;
+        }
+
+        if (full.Length > root.Length)
+        {
+            full = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        return full;
+    }
+
     public static void WriteLog(string message)
     {
         try
@@ -148,8 +221,18 @@ internal sealed class InstallerCore
     public void Run()
     {
         Directory.CreateDirectory(CacheDirectory);
+        string targetError;
+        string target = ResolveInstallDirectory(options.InstallDir, out targetError);
+        if (targetError != null)
+        {
+            throw new InvalidOperationException(targetError);
+        }
         string partPath = Path.Combine(CacheDirectory, options.PayloadName + ".part");
-        log("Start. base=" + options.BaseUrl + " payload=" + options.PayloadName + " part=" + partPath);
+        log(
+            "Start. base=" + options.BaseUrl + " payload=" + options.PayloadName +
+            " part=" + partPath + " target=" + target +
+            " shortcut=" + options.DesktopShortcut +
+            " launch=" + (!options.NoLaunch));
 
         SetStatus("正在连接 GitHub 官方发布页…");
         string expectedHash = FetchExpectedHash();
@@ -172,7 +255,6 @@ internal sealed class InstallerCore
 
             StopRunningApp();
             SetStatus("正在安装到本机…");
-            string target = InstallDirectory;
             if (Directory.Exists(target))
             {
                 try
@@ -186,10 +268,17 @@ internal sealed class InstallerCore
                 }
             }
             CopyDirectory(source, target);
-            CreateShortcut(target);
+            if (options.DesktopShortcut)
+            {
+                CreateShortcut(target);
+            }
+            else
+            {
+                log("Desktop shortcut skipped by user choice.");
+            }
             log("Installed to " + target);
             TryDeleteFile(verifiedPath);
-            SetStatus("安装完成，正在启动 ADI Silhouette…");
+            SetStatus(options.NoLaunch ? "安装完成。" : "安装完成，正在启动 ADI Silhouette…");
             if (!options.NoLaunch)
             {
                 try
@@ -646,6 +735,10 @@ internal sealed class InstallerForm : Form
     private readonly ProgressPanel progressPanel;
     private readonly Button installButton;
     private readonly Button cancelButton;
+    private readonly TextBox locationBox;
+    private readonly Button browseButton;
+    private readonly CheckBox shortcutCheck;
+    private readonly CheckBox launchCheck;
     private Thread worker;
     private volatile bool cancelRequested;
     private volatile bool running;
@@ -655,9 +748,9 @@ internal sealed class InstallerForm : Form
     {
         this.options = options;
         Text = "安装 ADI Silhouette";
-        ClientSize = new Size(600, 356);
-        MinimumSize = new Size(616, 395);
-        MaximumSize = new Size(616, 395);
+        ClientSize = new Size(600, 442);
+        MinimumSize = new Size(616, 479);
+        MaximumSize = new Size(616, 479);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(17, 18, 22);
         ForeColor = Color.FromArgb(244, 243, 248);
@@ -696,16 +789,78 @@ internal sealed class InstallerForm : Form
         intro.Location = new Point(35, 112);
         Controls.Add(intro);
 
+        Label locationLabel = new Label();
+        locationLabel.Text = "下载并安装到";
+        locationLabel.ForeColor = Color.FromArgb(215, 217, 226);
+        locationLabel.AutoSize = true;
+        locationLabel.Location = new Point(32, 174);
+        Controls.Add(locationLabel);
+
+        locationBox = new TextBox();
+        locationBox.Name = "installPathBox";
+        locationBox.Text = string.IsNullOrWhiteSpace(options.InstallDir)
+            ? InstallerCore.InstallDirectory
+            : options.InstallDir;
+        locationBox.Bounds = new Rectangle(32, 197, 390, 28);
+        locationBox.BackColor = Color.FromArgb(24, 26, 33);
+        locationBox.ForeColor = Color.FromArgb(240, 240, 247);
+        locationBox.BorderStyle = BorderStyle.FixedSingle;
+        locationBox.Font = new Font("Microsoft YaHei UI", 9.5f);
+        Controls.Add(locationBox);
+
+        browseButton = new Button();
+        browseButton.Name = "browseInstallPathButton";
+        browseButton.Text = "浏览…";
+        browseButton.Bounds = new Rectangle(430, 195, 72, 30);
+        browseButton.FlatStyle = FlatStyle.Flat;
+        browseButton.FlatAppearance.BorderColor = Color.FromArgb(73, 78, 96);
+        browseButton.FlatAppearance.BorderSize = 1;
+        browseButton.BackColor = Color.FromArgb(30, 33, 43);
+        browseButton.ForeColor = Color.FromArgb(235, 235, 243);
+        browseButton.Cursor = Cursors.Hand;
+        browseButton.Click += delegate { BrowseForLocation(); };
+        Controls.Add(browseButton);
+
+        Label locationHint = new Label();
+        locationHint.Text = "可直接输入路径；不存在的文件夹会自动创建。";
+        locationHint.ForeColor = Color.FromArgb(119, 124, 140);
+        locationHint.Font = new Font("Microsoft YaHei UI", 8.5f);
+        locationHint.AutoSize = true;
+        locationHint.Location = new Point(32, 228);
+        Controls.Add(locationHint);
+
+        shortcutCheck = new CheckBox();
+        shortcutCheck.Name = "desktopShortcutCheck";
+        shortcutCheck.Text = "创建桌面快捷方式";
+        shortcutCheck.Checked = options.DesktopShortcut;
+        shortcutCheck.AutoSize = true;
+        shortcutCheck.ForeColor = Color.FromArgb(235, 235, 243);
+        shortcutCheck.BackColor = Color.Transparent;
+        shortcutCheck.Location = new Point(32, 252);
+        shortcutCheck.Cursor = Cursors.Hand;
+        Controls.Add(shortcutCheck);
+
+        launchCheck = new CheckBox();
+        launchCheck.Name = "launchAfterInstallCheck";
+        launchCheck.Text = "安装完成后打开 ADI Silhouette";
+        launchCheck.Checked = !options.NoLaunch;
+        launchCheck.AutoSize = true;
+        launchCheck.ForeColor = Color.FromArgb(235, 235, 243);
+        launchCheck.BackColor = Color.Transparent;
+        launchCheck.Location = new Point(32, 276);
+        launchCheck.Cursor = Cursors.Hand;
+        Controls.Add(launchCheck);
+
         statusLabel = new Label();
         statusLabel.Text = "准备就绪。点击「下载并安装」开始。";
         statusLabel.ForeColor = Color.FromArgb(242, 241, 247);
         statusLabel.AutoSize = false;
-        statusLabel.Bounds = new Rectangle(32, 232, 536, 24);
+        statusLabel.Bounds = new Rectangle(32, 310, 536, 24);
         statusLabel.AutoEllipsis = true;
         Controls.Add(statusLabel);
 
         progressPanel = new ProgressPanel();
-        progressPanel.Bounds = new Rectangle(32, 264, 536, 10);
+        progressPanel.Bounds = new Rectangle(32, 340, 536, 10);
         Controls.Add(progressPanel);
 
         detailLabel = new Label();
@@ -713,13 +868,13 @@ internal sealed class InstallerForm : Form
         detailLabel.ForeColor = Color.FromArgb(119, 124, 140);
         detailLabel.Font = new Font("Microsoft YaHei UI", 8.5f);
         detailLabel.AutoSize = false;
-        detailLabel.Bounds = new Rectangle(32, 280, 536, 20);
+        detailLabel.Bounds = new Rectangle(32, 356, 536, 20);
         detailLabel.AutoEllipsis = true;
         Controls.Add(detailLabel);
 
         installButton = new Button();
         installButton.Text = "下载并安装";
-        installButton.Bounds = new Rectangle(32, 306, 150, 36);
+        installButton.Bounds = new Rectangle(32, 384, 150, 36);
         installButton.FlatStyle = FlatStyle.Flat;
         installButton.FlatAppearance.BorderSize = 0;
         installButton.BackColor = Color.FromArgb(198, 108, 188);
@@ -731,7 +886,7 @@ internal sealed class InstallerForm : Form
 
         cancelButton = new Button();
         cancelButton.Text = "关闭";
-        cancelButton.Bounds = new Rectangle(194, 306, 86, 36);
+        cancelButton.Bounds = new Rectangle(194, 384, 86, 36);
         cancelButton.FlatStyle = FlatStyle.Flat;
         cancelButton.FlatAppearance.BorderColor = Color.FromArgb(66, 70, 86);
         cancelButton.FlatAppearance.BorderSize = 1;
@@ -749,7 +904,7 @@ internal sealed class InstallerForm : Form
         link.LinkColor = Color.FromArgb(213, 139, 202);
         link.ActiveLinkColor = Color.FromArgb(240, 190, 232);
         link.AutoSize = true;
-        link.Location = new Point(480, 318);
+        link.Location = new Point(480, 396);
         link.LinkClicked += delegate
         {
             try
@@ -762,6 +917,39 @@ internal sealed class InstallerForm : Form
 
         AcceptButton = installButton;
         FormClosing += OnFormClosing;
+    }
+
+    private void BrowseForLocation()
+    {
+        if (running) return;
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "选择 ADI Silhouette 的安装文件夹";
+            dialog.ShowNewFolderButton = true;
+            string current = locationBox.Text.Trim().Trim('"');
+            string existing = "";
+            try
+            {
+                if (current.Length > 0) existing = Path.GetFullPath(Environment.ExpandEnvironmentVariables(current));
+            }
+            catch { }
+            if (existing.Length > 0 && Directory.Exists(existing))
+            {
+                dialog.SelectedPath = existing;
+            }
+            else if (existing.Length > 0)
+            {
+                string parent = Path.GetDirectoryName(existing);
+                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
+                {
+                    dialog.SelectedPath = parent;
+                }
+            }
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                locationBox.Text = dialog.SelectedPath;
+            }
+        }
     }
 
     private void OnFormClosing(object sender, FormClosingEventArgs e)
@@ -786,9 +974,30 @@ internal sealed class InstallerForm : Form
     private void StartInstall()
     {
         if (running) return;
+        string pathError;
+        string chosen = InstallerCore.ResolveInstallDirectory(locationBox.Text, out pathError);
+        if (pathError != null)
+        {
+            MessageBox.Show(
+                this,
+                pathError,
+                "ADI Silhouette 安装位置",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            locationBox.Focus();
+            return;
+        }
+        options.InstallDir = chosen;
+        options.DesktopShortcut = shortcutCheck.Checked;
+        options.NoLaunch = !launchCheck.Checked;
+        locationBox.Text = chosen;
         running = true;
         cancelRequested = false;
         installButton.Enabled = false;
+        locationBox.Enabled = false;
+        browseButton.Enabled = false;
+        shortcutCheck.Enabled = false;
+        launchCheck.Enabled = false;
         cancelButton.Enabled = true;
         cancelButton.Text = "取消";
         progressPanel.Value = 0;
@@ -828,7 +1037,9 @@ internal sealed class InstallerForm : Form
             Ui(delegate
             {
                 progressPanel.Value = 100;
-                statusLabel.Text = "安装完成。ADI Silhouette 已启动。";
+                statusLabel.Text = options.NoLaunch
+                    ? "安装完成。ADI Silhouette 已安装。"
+                    : "安装完成。ADI Silhouette 已启动。";
                 cancelButton.Text = "关闭";
                 // The original handler sees !running and closes the form.
                 if (options.Silent)
@@ -848,6 +1059,10 @@ internal sealed class InstallerForm : Form
             {
                 statusLabel.Text = "已取消。已下载的部分会保留，下次继续断点下载。";
                 installButton.Enabled = true;
+                locationBox.Enabled = true;
+                browseButton.Enabled = true;
+                shortcutCheck.Enabled = true;
+                launchCheck.Enabled = true;
                 cancelButton.Text = "关闭";
             });
         }
@@ -859,6 +1074,10 @@ internal sealed class InstallerForm : Form
             {
                 statusLabel.Text = "安装失败：" + FirstLine(ex.Message);
                 installButton.Enabled = true;
+                locationBox.Enabled = true;
+                browseButton.Enabled = true;
+                shortcutCheck.Enabled = true;
+                launchCheck.Enabled = true;
                 cancelButton.Enabled = true;
                 cancelButton.Text = "关闭";
                 if (!options.Silent)
@@ -881,7 +1100,9 @@ internal sealed class InstallerForm : Form
         // Once installation succeeds, let the user close the window themselves.
         MessageBox.Show(
             form,
-            "安装完成。\n\nADI Silhouette 已安装到本机并启动，桌面快捷方式也已更新。\n" +
+            "安装完成。\n\nADI Silhouette 已安装到：\n" + options.InstallDir + "\n\n" +
+            (options.NoLaunch ? "" : "应用已启动。\n") +
+            (options.DesktopShortcut ? "桌面快捷方式已更新。\n" : "未创建桌面快捷方式。\n") +
             "你的预设和个人数据不会被改动。",
             "ADI Silhouette 安装引导",
             MessageBoxButtons.OK,

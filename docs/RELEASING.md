@@ -5,12 +5,12 @@
 | 资产 | 用途 |
 | --- | --- |
 | `adi-silhouette-portable.7z` | 完整的免安装包，约 109 MiB |
-| `ADI-Silhouette-Setup.exe` | 约 40 KB 的下载安装引导，从同一个 Release 拉取并校验便携包 |
+| `ADI-Silhouette-Setup.exe` | 约 45 KB 的下载安装引导，从同一个 Release 拉取并校验便携包 |
 | `SHA256SUMS.txt` | 便携包与引导程序的 SHA-256 校验值 |
 
 ## 为什么这样发布
 
-GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-assets.githubusercontent.com` 往往只有几十 KB/s；完整包越大，下载越容易失败。安装引导只下载约 40 KB，本身可以直接从 GitHub 页面保存；它再用 Range 分块、断点续传从 GitHub 官方 Release 拉取完整便携包。
+GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-assets.githubusercontent.com` 往往只有几十 KB/s；完整包越大，下载越容易失败。安装引导只下载约 45 KB，本身可以直接从 GitHub 页面保存；它再用 Range 分块、断点续传从 GitHub 官方 Release 拉取完整便携包。
 
 不要把完整包或引导程序上传到 Gitee 之类的第三方加速盘作为替代。
 
@@ -27,7 +27,7 @@ GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-asset
    - 校验 `version.txt` 与 `package.json` 版本相同，并拒绝 `-beta` 版本；
    - 复制应用、仅保留 `en-US / zh-CN / zh-TW` 三个 locale；
    - 以 7z LZMA2 最高压缩级别生成约 109 MiB 的 `release/adi-silhouette-portable.7z`；
-   - 编译约 40 KB 的 `release/ADI-Silhouette-Setup.exe`；
+   - 编译约 45 KB 的 `release/ADI-Silhouette-Setup.exe`；
    - 生成 `release/SHA256SUMS.txt`。
 
 3. 在 GitHub Release 页面（或 API）上传以上三个文件。名称必须保持不变；旧版的全量 zip、全量 Setup 和旧校验文件应从该 Release 删除，避免用户点错大文件。
@@ -36,5 +36,6 @@ GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-asset
 ## 发布前验证
 
 - 用 Windows 自带 `tar.exe -xf release\\adi-silhouette-portable.7z` 解压，确认 `ADISilhouette/version.txt` 是正式版本号，`renderer/app.js` 没有 Beta 功能开关。
-- 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`，可用本地 HTTP 服务测试断点续传与 SHA-256 校验。
-- 引导安装完成后应更新用户桌面的 `ADI Silhouette.lnk`，并保留 `%APPDATA%\\ADI Silhouette\\presets.json` 中的用户预设。
+- 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`、`/dir:<path>`、`/no-shortcut`、`/launch`、`/no-launch`，可用本地 HTTP 服务测试断点续传与 SHA-256 校验。
+- 安装向导应显示「下载并安装到」「创建桌面快捷方式」（默认勾选）和「安装完成后打开 ADI Silhouette」（默认勾选）三项；选择已有其他文件的目录时必须拒绝覆盖，不能删除用户文件。
+- 创建桌面快捷方式时更新用户桌面的 `ADI Silhouette.lnk`；取消勾选时不要创建或改动已有快捷方式。安装应保留 `%APPDATA%\\ADI Silhouette\\presets.json` 中的用户预设。
