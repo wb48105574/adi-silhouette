@@ -150,6 +150,44 @@ function drawBaseline(ctx, width, height, params, layout, baselineY, opacity) {
   }
 }
 
+/**
+ * Beta 7 鼓点缩放：返回按帧算好的缩放倍率。ampEnabled=false 或数值异常
+ * 时返回 1 —— 变换退化为恒等，渲染与旧版逐位一致。
+ * 锚点：'bottom' = height × (1 − verticalPosition)（shape A 底线），
+ * 'center' = height × verticalPosition；波形/shape B 自动取中心。
+ * 锚点 X 一律取画面水平中心，水平对齐不参与缩放锚定。
+ */
+function ampScaleTransform(params, width, height) {
+  if (!params || params.ampEnabled !== true) {
+    return null;
+  }
+  const scale = Number(params.ampScale);
+  if (!Number.isFinite(scale) || scale === 1) {
+    return null;
+  }
+  const symmetric =
+    params.visualMode === 'waveform' || (params.shape !== undefined ? params.shape !== 'A' : false);
+  const anchor = symmetric ? 'center' : params.ampAnchor === 'center' ? 'center' : 'bottom';
+  const position = clamp(
+    Number.isFinite(Number(params.verticalPosition))
+      ? Number(params.verticalPosition)
+      : symmetric ? 0.5 : 0.12,
+    0,
+    1
+  );
+  const anchorX = width / 2;
+  const anchorY = anchor === 'bottom' ? height * (1 - position) : height * position;
+  return { scale, anchorX, anchorY, inside: params.ampScaleBaseline === true };
+}
+
+function applyAmpScale(ctx, transform) {
+  if (!transform) return false;
+  ctx.translate(transform.anchorX, transform.anchorY);
+  ctx.scale(transform.scale, transform.scale);
+  ctx.translate(-transform.anchorX, -transform.anchorY);
+  return true;
+}
+
 export function drawSpectrum(ctx, width, height, bars, frameIndex, barCount, params) {
   ctx.clearRect(0, 0, width, height);
   if (!bars || !barCount || width <= 0 || height <= 0) {
@@ -186,8 +224,16 @@ export function drawSpectrum(ctx, width, height, bars, frameIndex, barCount, par
     values[i] = clamp(bars[frameOffset + i], 0, 1);
   }
 
+  const amp = ampScaleTransform(params, width, height);
+  // ampScaleBaseline=true 时基线画在缩放变换内；false（默认）时基线
+  // 不随图形缩放，在 restore 后按原坐标绘制。
+  const baselineInsideScale = Boolean(amp) && params.showBaseline && params.ampScaleBaseline === true;
+
   ctx.save();
   ctx.globalAlpha = opacity;
+  // 鼓点缩放：变换在 save 区间内、画柱前应用。amp 关闭或 scale=1 时
+  // applyAmpScale 不执行任何操作，路径与旧版逐位一致。
+  applyAmpScale(ctx, amp);
 
   for (let i = 0; i < barCount; i++) {
     const value = values[i];
@@ -211,7 +257,7 @@ export function drawSpectrum(ctx, width, height, bars, frameIndex, barCount, par
     ctx.fill();
   }
 
-  if (params.showBaseline) {
+  if (baselineInsideScale) {
     const baselineY =
       shape === 'A'
         ? height * (1 - verticalPosition)
@@ -220,6 +266,14 @@ export function drawSpectrum(ctx, width, height, bars, frameIndex, barCount, par
   }
 
   ctx.restore();
+
+  if (params.showBaseline && !baselineInsideScale) {
+    const baselineY =
+      shape === 'A'
+        ? height * (1 - verticalPosition)
+        : height * verticalPosition;
+    drawBaseline(ctx, width, height, params, layout, baselineY, opacity);
+  }
 }
 
 export function drawWaveform(
@@ -278,9 +332,13 @@ export function drawWaveform(
   const values = smoothValues(raw, transition);
   const opacity = clamp(Number(params.opacity) || 1, 0, 1);
   const baseRadius = clamp(Number(params.cornerRadius) || 0, 0, 240) * layout.designScale;
+  // 波形模式锚点固定为中心（ampScaleTransform 内部对 waveform 强制 center）。
+  const amp = ampScaleTransform(params, width, height);
+  const baselineInsideScale = Boolean(amp) && params.showBaseline && params.ampScaleBaseline === true;
 
   ctx.save();
   ctx.globalAlpha = opacity;
+  applyAmpScale(ctx, amp);
 
   for (let i = 0; i < count; i++) {
     const value = values[i];
@@ -296,9 +354,13 @@ export function drawWaveform(
     ctx.fill();
   }
 
-  if (params.showBaseline) {
+  if (baselineInsideScale) {
     drawBaseline(ctx, width, height, params, layout, center, opacity);
   }
 
   ctx.restore();
+
+  if (params.showBaseline && !baselineInsideScale) {
+    drawBaseline(ctx, width, height, params, layout, center, opacity);
+  }
 }

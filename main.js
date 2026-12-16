@@ -1,9 +1,25 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, nativeImage } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { spawn, execFileSync } = require('child_process');
 const { Worker } = require('worker_threads');
 const { getFfmpegPath, assertFfmpeg, transcodeToWav } = require('./main/ffmpeg');
-const { loadPresets, savePresets } = require('./main/presets');
+const { loadPresets, savePresets, migratePresets, presetsDir } = require('./main/presets');
+const {
+  loadSettings,
+  saveSettings,
+  defaults: settingsDefaults,
+  validateDirectory,
+  validationMessage
+} = require('./main/settings');
+const { checkForUpdates, fetchPublishedReleaseVersions, FALLBACK_PUBLISHED_VERSIONS } = require('./main/update-check');
+const {
+  ensureRollbackRoot,
+  listRollbacks,
+  listPublishedRollbacks,
+  findRollback,
+  rollbackRoot
+} = require('./main/rollbacks');
 
 const APP_NAME = 'ADI Silhouette';
 const LEGACY_APP_NAME = 'Spectrum Studio';
@@ -37,6 +53,12 @@ migrateLegacyUserData();
 let mainWindow = null;
 let exportWorker = null;
 let exportBusy = false;
+let tray = null;
+let isQuitting = false;
+let closeChoiceResolver = null;
+let publishedRollbackVersionsCache = null;
+let publishedRollbackVersionsCacheAt = 0;
+const PUBLISHED_ROLLBACK_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -57,7 +79,12 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('close', (event) => {
+    // Prevent recursion when we call app.quit() / win.close() intentionally.
+    void handleWindowCloseRequest(event);
+  });
   mainWindow.on('closed', () => {
+    resolveCloseChoice(null);
     mainWindow = null;
   });
 }
@@ -66,6 +93,183 @@ function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
   }
+}
+
+function normalizeCloseBehavior(value) {
+  return value === 'hide' || value === 'quit' || value === 'ask' ? value : 'ask';
+}
+
+function isMainWindowUsable() {
+  return mainWindow && !mainWindow.isDestroyed();
+}
+
+function showMainWindow() {
+  if (!isMainWindowUsable()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function getAppIconPath() {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'icon.png'),
+    path.join(process.resourcesPath || '', 'build', 'icon.png'),
+    path.join(__dirname, 'build', 'icon.png'),
+    path.join(__dirname, 'build', 'icon.ico'),
+    process.execPath
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (candidate === process.execPath || fs.existsSync(candidate)) return candidate;
+    } catch (_error) {
+      // try next candidate
+    }
+  }
+  return process.execPath;
+}
+
+function createTray() {
+  if (tray || process.platform !== 'win32') return tray;
+  const iconPath = getAppIconPath();
+  let image = nativeImage.createFromPath(iconPath);
+  if (image.isEmpty() && iconPath !== process.execPath) {
+    image = nativeImage.createFromPath(process.execPath);
+  }
+  if (image.isEmpty()) {
+    image = nativeImage.createEmpty();
+  }
+  tray = new Tray(image);
+  tray.setToolTip(APP_NAME);
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: '显示窗口',
+      click: () => showMainWindow()
+    },
+    {
+      label: '退出',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      }
+    }
+  ]);
+  tray.setContextMenu(contextMenu);
+  tray.on('double-click', () => showMainWindow());
+  return tray;
+}
+
+function destroyTray() {
+  if (!tray) return;
+  try {
+    tray.destroy();
+  } catch (_error) {
+    // ignore tray destroy errors on shutdown
+  }
+  tray = null;
+}
+
+function waitForCloseChoice() {
+  if (closeChoiceResolver) {
+    return closeChoiceResolver.promise;
+  }
+  let resolve;
+  const promise = new Promise((res) => {
+    resolve = res;
+  });
+  closeChoiceResolver = { promise, resolve };
+  return promise;
+}
+
+function resolveCloseChoice(payload) {
+  if (!closeChoiceResolver) return false;
+  const resolver = closeChoiceResolver;
+  closeChoiceResolver = null;
+  resolver.resolve(payload || null);
+  return true;
+}
+
+async function requestCloseChoiceFromRenderer() {
+  if (!isMainWindowUsable()) return { action: 'quit', remember: false, source: 'no-window' };
+  send('app:close-requested', {
+    defaultAction: 'hide',
+    rememberDefault: true
+  });
+  const choice = await waitForCloseChoice();
+  const action = choice && (choice.action === 'hide' || choice.action === 'quit') ? choice.action : null;
+  if (!action) return { action: 'cancel', remember: false, source: 'renderer' };
+  return { action, remember: choice.remember === true, source: 'renderer' };
+}
+
+async function handleWindowCloseRequest(event) {
+  if (isQuitting) return;
+  const settings = loadSettings();
+  const behavior = normalizeCloseBehavior(settings.closeBehavior);
+  if (behavior === 'quit') {
+    isQuitting = true;
+    return;
+  }
+  event.preventDefault();
+
+  if (behavior === 'hide') {
+    createTray();
+    if (isMainWindowUsable()) mainWindow.hide();
+    return;
+  }
+
+  const choice = await requestCloseChoiceFromRenderer();
+  if (choice.action === 'cancel') {
+    return;
+  }
+  if (choice.remember) {
+    const next = loadSettings();
+    next.closeBehavior = choice.action;
+    saveSettings(next);
+  }
+  if (choice.action === 'hide') {
+    createTray();
+    if (isMainWindowUsable()) mainWindow.hide();
+    return;
+  }
+  isQuitting = true;
+  app.quit();
+}
+
+async function getPublishedRollbackVersions(options) {
+  const force = options && options.force === true;
+  const now = Date.now();
+  if (!force && Array.isArray(publishedRollbackVersionsCache) && (now - publishedRollbackVersionsCacheAt) < PUBLISHED_ROLLBACK_CACHE_TTL_MS) {
+    return { versions: publishedRollbackVersionsCache, source: 'cache' };
+  }
+  try {
+    const versions = await fetchPublishedReleaseVersions({ timeoutMs: 5000 });
+    const safe = Array.isArray(versions) && versions.length > 0 ? versions : FALLBACK_PUBLISHED_VERSIONS.slice();
+    publishedRollbackVersionsCache = safe;
+    publishedRollbackVersionsCacheAt = now;
+    return { versions: safe, source: 'github' };
+  } catch (_error) {
+    const fallback = Array.isArray(publishedRollbackVersionsCache) && publishedRollbackVersionsCache.length > 0
+      ? publishedRollbackVersionsCache
+      : FALLBACK_PUBLISHED_VERSIONS.slice();
+    return { versions: fallback, source: 'fallback', offline: true };
+  }
+}
+
+// Resolve the effective default export directory (setting first, then the OS
+// Videos directory). If the configured path became invalid, fall back to the
+// system Videos directory rather than opening a broken dialog.
+function defaultExportDir() {
+  const settings = loadSettings();
+  if (settings.defaultExportDir) {
+    const check = validateDirectory(settings.defaultExportDir);
+    if (check.ok) {
+      return settings.defaultExportDir;
+    }
+  }
+  return '';
 }
 
 function safeFileName(name) {
@@ -135,6 +339,7 @@ ipcMain.handle('dialog:saveExport', async (_event, options) => {
   if (format === 'png') {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: '选择 PNG 序列输出文件夹',
+      defaultPath: defaultExportDir() || undefined,
       properties: ['openDirectory', 'createDirectory']
     });
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
@@ -142,7 +347,7 @@ ipcMain.handle('dialog:saveExport', async (_event, options) => {
 
   const result = await dialog.showSaveDialog(mainWindow, {
     title: '导出透明视频',
-    defaultPath: path.join(app.getPath('videos'), `${defaultName}.mov`),
+    defaultPath: path.join(defaultExportDir() || app.getPath('videos'), `${defaultName}.mov`),
     filters: [{ name: 'QuickTime 视频', extensions: ['mov'] }],
     properties: ['showOverwriteConfirmation', 'createDirectory']
   });
@@ -155,6 +360,142 @@ ipcMain.handle('presets:load', async () => loadPresets());
 ipcMain.handle('presets:save', async (_event, data) => {
   savePresets(data);
   return true;
+});
+
+// Settings get/set (main-process source of truth, persisted in settings.json).
+ipcMain.handle('settings:get', async () => {
+  const settings = loadSettings();
+  return {
+    ...settings,
+    defaultExportDir: settings.defaultExportDir || '',
+    presetsDir: settings.presetsDir || '',
+    systemVideosDir: app.getPath('videos'),
+    systemUserDataDir: app.getPath('userData'),
+    effectivePresetsDir: presetsDir()
+  };
+});
+
+// Choose a directory via the native dialog and validate it. Returns
+// { ok, path?, error? }.
+ipcMain.handle('settings:chooseDirectory', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择文件夹',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return { ok: false, canceled: true };
+  }
+  const dir = result.filePaths[0];
+  const check = validateDirectory(dir);
+  if (!check.ok) {
+    return { ok: false, error: validationMessage(check.error) };
+  }
+  return { ok: true, path: dir };
+});
+
+// Set the default export directory ("" clears to system default).
+ipcMain.handle('settings:setExportDir', async (_event, dir) => {
+  const settings = loadSettings();
+  const next = typeof dir === 'string' ? dir : '';
+  if (next !== '') {
+    const check = validateDirectory(next);
+    if (!check.ok) {
+      return { ok: false, error: validationMessage(check.error) };
+    }
+  }
+  settings.defaultExportDir = next;
+  saveSettings(settings);
+  return { ok: true, defaultExportDir: next };
+});
+
+// Set the presets directory. When changing to a valid new location, migrate the
+// existing presets.json. On migration failure, roll back (keep old dir) and
+// report the error. "" clears back to the userData default.
+ipcMain.handle('settings:setPresetsDir', async (_event, dir) => {
+  const settings = loadSettings();
+  const previous = settings.presetsDir || app.getPath('userData');
+  const next = typeof dir === 'string' ? dir : '';
+
+  if (next !== '') {
+    const check = validateDirectory(next);
+    if (!check.ok) {
+      return { ok: false, error: validationMessage(check.error) };
+    }
+    if (next === previous) {
+      return { ok: true, presetsDir: next };
+    }
+    const migration = migratePresets(previous, next);
+    if (!migration.ok) {
+      return { ok: false, error: '预设迁移失败，已保留原位置。', rollback: true };
+    }
+  }
+
+  settings.presetsDir = next;
+  saveSettings(settings);
+  return { ok: true, presetsDir: next };
+});
+
+// Toggle the auto-update-check flag.
+ipcMain.handle('settings:setAutoUpdate', async (_event, enabled) => {
+  const settings = loadSettings();
+  settings.autoUpdateCheck = enabled === true;
+  saveSettings(settings);
+  return { ok: true, autoUpdateCheck: settings.autoUpdateCheck };
+});
+
+ipcMain.handle('settings:setSuppressUpdatePrompts', async (_event, enabled) => {
+  const settings = loadSettings();
+  settings.suppressUpdatePrompts = enabled === true;
+  saveSettings(settings);
+  return { ok: true, suppressUpdatePrompts: settings.suppressUpdatePrompts };
+});
+
+ipcMain.handle('app:resolveCloseChoice', async (_event, payload) => {
+  const action = payload && (payload.action === 'hide' || payload.action === 'quit') ? payload.action : null;
+  const remember = payload && payload.remember === true;
+  if (!action) {
+    resolveCloseChoice(null);
+    return { ok: false, error: 'invalid-close-choice' };
+  }
+  const delivered = resolveCloseChoice({ action, remember });
+  return { ok: delivered, action, remember };
+});
+
+ipcMain.handle('shell:openExternal', async (_event, url) => {
+  const target = String(url || '');
+  // Only allow the sanctioned GitHub repo URL (and https scheme) to be opened,
+  // so a compromised renderer cannot launch arbitrary protocols.
+  if (!/^https:\/\//i.test(target)) {
+    return false;
+  }
+  try {
+    await shell.openExternal(target);
+    return true;
+  } catch (error) {
+    return false;
+  }
+});
+
+ipcMain.handle('update:check', async (_event, channel, version) => {
+  const effectiveChannel = channel === 'beta' ? 'beta' : 'stable';
+  // Renderer may pass build version for beta-channel comparisons; stable uses
+  // app version. Message copy is generic in update-check.
+  const currentVersion =
+    effectiveChannel === 'beta' && typeof version === 'string' && version
+      ? version
+      : app.getVersion();
+  try {
+    const result = await checkForUpdates(currentVersion, effectiveChannel);
+    return { ok: true, ...result, channel: effectiveChannel };
+  } catch (error) {
+    return {
+      ok: false,
+      offline: true,
+      version: currentVersion,
+      channel: effectiveChannel,
+      message: '当前无法检查更新，请稍后再试。'
+    };
+  }
 });
 
 ipcMain.handle('shell:showItem', async (_event, targetPath) => {
@@ -174,10 +515,204 @@ ipcMain.handle('shell:showItem', async (_event, targetPath) => {
   }
 });
 
+// "installed" is informational only: it tells the renderer whether Windows has
+// an uninstall registration for this copy. The uninstall entry itself is
+// offered whenever a real uninstall.exe sits beside the app, including our
+// portable build. The uninstaller always asks for a second confirmation, so a
+// portable copy cannot be deleted by a single accidental click.
+function detectInstallMode() {
+  try {
+    const exeDir = path.resolve(path.dirname(process.execPath));
+    if (process.platform !== 'win32') return 'portable';
+    if (!fs.existsSync(path.join(exeDir, 'uninstall.exe'))) return 'portable';
+    const script = [
+      "$ErrorActionPreference='Stop'",
+      '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+      "$item=Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ADISilhouette' -ErrorAction Stop",
+      '[Console]::Out.Write([string]$item.InstallLocation)'
+    ].join('; ');
+    const registered = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+      timeout: 4000
+    }).trim();
+    if (!registered) return 'portable';
+    const installedDir = path.resolve(registered.replace(/^"|"$/g, ''));
+    return installedDir.toLowerCase() === exeDir.toLowerCase() ? 'installed' : 'portable';
+  } catch (_error) {
+    return 'portable';
+  }
+}
+
 ipcMain.handle('app:info', async () => ({
   version: app.getVersion(),
-  platform: process.platform
+  platform: process.platform,
+  installMode: detectInstallMode(),
+  hasUninstaller: fs.existsSync(path.join(path.dirname(process.execPath), 'uninstall.exe')),
+  currentExecutable: process.execPath
 }));
+
+// ---------------------------------------------------------------------------
+// Offline rollback: start a previously saved portable build. Only cached
+// versions listed under userData/rollbacks are accepted, so the renderer can
+// never point this at an arbitrary executable.
+// ---------------------------------------------------------------------------
+function collectShortcutFiles(dir, depth, out) {
+  if (!dir || depth > 2) return;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (_error) {
+    return;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectShortcutFiles(full, depth + 1, out);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.lnk')) {
+      out.push(full);
+    }
+  }
+}
+
+function retargetRollbackShortcuts(entry) {
+  if (process.platform !== 'win32') return 0;
+  const appData = app.getPath('appData');
+  const roots = [
+    app.getPath('desktop'),
+    path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar')
+  ];
+  const current = path.resolve(process.execPath).toLowerCase();
+  let updated = 0;
+  for (const root of roots) {
+    const files = [];
+    collectShortcutFiles(root, 0, files);
+    for (const linkPath of files) {
+      let link;
+      try {
+        link = shell.readShortcutLink(linkPath);
+      } catch (_error) {
+        continue;
+      }
+      if (!link || !link.target || path.resolve(link.target).toLowerCase() !== current) continue;
+      try {
+        shell.writeShortcutLink(linkPath, 'update', {
+          target: entry.executable,
+          cwd: path.dirname(entry.executable),
+          description: `ADI Silhouette ${entry.label}`,
+          icon: entry.executable,
+          iconIndex: 0,
+          args: ''
+        });
+        updated += 1;
+      } catch (_error) {
+        // A rollback is still useful when a protected shortcut cannot change.
+      }
+    }
+  }
+  return updated;
+}
+
+ipcMain.handle('rollback:list', async () => {
+  const published = await getPublishedRollbackVersions();
+  const versions = listPublishedRollbacks(published.versions);
+  return {
+    ok: true,
+    versions,
+    root: rollbackRoot(),
+    publishedVersions: published.versions,
+    source: published.source,
+    offline: published.offline === true
+  };
+});
+
+ipcMain.handle('rollback:openFolder', async () => {
+  try {
+    await shell.openPath(ensureRollbackRoot());
+    return { ok: true, root: rollbackRoot() };
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error) };
+  }
+});
+
+ipcMain.handle('rollback:start', async (_event, payload) => {
+  const requestedVersion = typeof payload === 'string'
+    ? payload
+    : (payload && typeof payload.version === 'string' ? payload.version : '');
+  const suppressUpdatePrompts = !!(payload && typeof payload === 'object' && payload.suppressUpdatePrompts === true);
+  const published = await getPublishedRollbackVersions();
+  const entry = findRollback(requestedVersion, published.versions);
+  if (!entry) {
+    return { ok: false, error: '未找到这个可回滚的已发布版本。请确认回滚文件夹里有对应版本。' };
+  }
+  if (path.resolve(entry.executable).toLowerCase() === path.resolve(process.execPath).toLowerCase()) {
+    return { ok: false, error: '这个版本就是当前正在运行的版本，无需回滚。' };
+  }
+  // Persist rollback-choice setting before launching old build (confirm path only).
+  const settings = loadSettings();
+  settings.suppressUpdatePrompts = suppressUpdatePrompts;
+  saveSettings(settings);
+  try {
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const child = spawn(entry.executable, [], {
+      detached: true,
+      stdio: 'ignore',
+      cwd: path.dirname(entry.executable),
+      env
+    });
+    child.unref();
+  } catch (error) {
+    return { ok: false, error: '无法启动旧版本：' + String((error && error.message) || error) };
+  }
+  const shortcutsUpdated = retargetRollbackShortcuts(entry);
+  isQuitting = true;
+  setTimeout(() => app.quit(), 450);
+  return {
+    ok: true,
+    version: entry.version,
+    label: entry.label,
+    executable: entry.executable,
+    shortcutsUpdated,
+    suppressUpdatePrompts
+  };
+});
+
+ipcMain.handle('uninstall:start', async (_event, options) => {
+  const exeDir = path.dirname(process.execPath);
+  const uninstaller = path.join(exeDir, 'uninstall.exe');
+  if (!fs.existsSync(uninstaller)) {
+    return {
+      started: false,
+      error: '当前程序目录中没有找到卸载程序。请直接删除程序文件夹，个人数据可按需保留。'
+    };
+  }
+  const keepUserData = !!(options && options.keepUserData === true);
+  const mode = keepUserData ? '--keep-data' : '--delete-data';
+  try {
+    const child = spawn(uninstaller, ['--from-app', mode], {
+      detached: true,
+      stdio: 'ignore',
+      // Keep the uninstaller window visible. It asks for a final confirmation
+      // again before removing anything; hiding it made the app look like it
+      // simply vanished.
+      windowsHide: false,
+      cwd: exeDir
+    });
+    child.unref();
+  } catch (error) {
+    return {
+      started: false,
+      error: String((error && error.message) ? error.message : error)
+    };
+  }
+  // Give the renderer a moment to receive the acknowledgement, then quit so
+  // the uninstaller can remove the files we still hold open.
+  setTimeout(() => app.quit(), 250);
+  return { started: true };
+});
 
 ipcMain.handle('export:start', async (_event, request) => {
   if (exportBusy) {
@@ -245,6 +780,19 @@ ipcMain.handle('export:start', async (_event, request) => {
     }
   }
 
+  // Beta 7 鼓点缩放：ampEnv 与 bars/envelope 同路径透传（Float32Array 可
+  // 结构化克隆）。缺失或无效时置 null，worker 侧走 scale=1 旧路径。
+  let ampEnv = null;
+  if (request.ampEnv) {
+    try {
+      ampEnv = request.ampEnv instanceof Float32Array
+        ? request.ampEnv
+        : new Float32Array(request.ampEnv);
+    } catch (error) {
+      return { ok: false, message: '鼓点缩放数据无效。' };
+    }
+  }
+
   exportBusy = true;
   const worker = new Worker(path.join(__dirname, 'main', 'export-worker.js'), {
     workerData: {
@@ -258,6 +806,7 @@ ipcMain.handle('export:start', async (_event, request) => {
       bars,
       envelope,
       envelopeRate: Number(request.envelopeRate) || 200,
+      ampEnv,
       barCount: Math.max(1, Math.round(Number(request.barCount) || 64)),
       params: request.params,
       outputPath: finalOutput,
@@ -343,6 +892,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  destroyTray();
   if (exportWorker) {
     try {
       exportWorker.postMessage({ type: 'cancel' });

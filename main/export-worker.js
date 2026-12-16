@@ -6,6 +6,7 @@ const { createCanvas } = require('@napi-rs/canvas');
 
 let drawSpectrum = null;
 let drawWaveform = null;
+let ampScaleForFrame = null;
 
 const job = workerData;
 const frameCount = Math.max(1, Math.round(job.frameCount));
@@ -113,6 +114,14 @@ function drawFrame(ctx, frame) {
     0,
     startFrame + Math.round((frame * analysisFps) / fps) + syncFrames
   );
+  // Beta 7 鼓点缩放：与预览完全一致的查表路径 —— ampScale 由 ampEnv 在
+  // sourceFrame（含 syncOffset）处求值。ampEnabled=false 或 ampEnv 缺失时
+  // ampScaleForFrame 返回 1，绘制层走 scale=1 旧路径，输出与旧版一致。
+  if (job.params.ampEnabled === true && job.ampEnv) {
+    job.params.ampScale = ampScaleForFrame(job.ampEnv, sourceFrame, job.params);
+  } else {
+    job.params.ampScale = undefined;
+  }
   if (job.params.visualMode === 'waveform' && job.envelope) {
     drawWaveform(
       ctx,
@@ -228,6 +237,7 @@ async function exportPngSequence(canvas, ctx) {
 async function run() {
   if (!drawSpectrum) {
     ({ drawSpectrum, drawWaveform } = await import('../shared/visualizer.mjs'));
+    ({ ampScaleForFrame } = await import('../shared/spectrum.mjs'));
   }
   post({ type: 'started' });
 

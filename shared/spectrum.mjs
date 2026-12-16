@@ -118,3 +118,108 @@ export function mapBars(spectrogram, frameCount, binCount, params) {
 
   return output;
 }
+
+/* ------------------------------------------------------------------ */
+/* Beta 7: 音频振幅 / 鼓点缩放（audio amplitude scale）                  */
+/*                                                                     */
+/* 独立于柱级包络的第二条信号链：从同一份 60fps spectrogram 缓存采样      */
+/* 低频（鼓点）或全频能量，经灵敏度 → 阈值 → attack/release 平滑得到      */
+/* 每帧驱动 d ∈ 0..1，再由绘制层映射成缩放倍率。全部纯函数、确定性，      */
+/* 预览与导出共用同一份 ampEnv 查表，保证逐帧一致。                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 纯函数：从 spectrogram 计算整轨振幅驱动缓存。
+ * bin 中心频率与 analyzer-worker 一致：f(bin) = MIN_FREQ × (MAX_FREQ/MIN_FREQ)^((bin + 0.5) / binCount)。
+ * 返回 Float32Array(frameCount)，每帧一个驱动 d ∈ 0..1。
+ */
+export function computeAmpEnvelope(spectrogram, frameCount, binCount, params, analysisFps) {
+  const frames = Math.max(0, Math.round(Number(frameCount) || 0));
+  const bins = Math.max(1, Math.round(Number(binCount) || 512));
+  const fps = Number(analysisFps) > 0 ? Number(analysisFps) : 60;
+  const env = new Float32Array(frames);
+  if (!spectrogram || frames === 0) {
+    return env;
+  }
+
+  const source = params && params.ampSource === 'full' ? 'full' : 'low';
+  const cutoff = clamp(Number(params && params.ampLowCutoff) || 160, 40, 400);
+  const sensitivity = clamp(Number(params && params.ampSensitivity) || 1, 0.1, 5);
+  const threshold = clamp(
+    Number.isFinite(Number(params && params.ampThreshold)) ? Number(params.ampThreshold) : 0,
+    0,
+    0.6
+  );
+  const attackMs = clamp(Number(params && params.ampAttackMs) || 20, 1, 200);
+  const releaseMs = clamp(Number(params && params.ampReleaseMs) || 300, 20, 1500);
+  // 与 mapBars 同一指数一阶模型，但 α 按实际 analysisFps 计算（mapBars 硬编码 60fps）。
+  const attackAlpha = 1 - Math.exp(-1000 / (attackMs * fps));
+  const releaseAlpha = 1 - Math.exp(-1000 / (releaseMs * fps));
+
+  // 频段采样范围：low 只取中心频率 ≤ cutoff 的 bin（鼓点/底鼓能量），full 取全部。
+  let firstBin = 0;
+  let lastBin = bins;
+  if (source === 'low') {
+    const ratio = MAX_FREQ / MIN_FREQ;
+    lastBin = 0;
+    for (let bin = 0; bin < bins; bin++) {
+      const center = MIN_FREQ * Math.pow(ratio, (bin + 0.5) / bins);
+      if (center <= cutoff) {
+        lastBin = bin + 1;
+      } else {
+        break;
+      }
+    }
+    if (lastBin === 0) {
+      lastBin = 1;
+    }
+  }
+
+  let previous = 0;
+  for (let frame = 0; frame < frames; frame++) {
+    const offset = frame * bins;
+    let sum = 0;
+    let count = 0;
+    for (let bin = firstBin; bin < lastBin; bin++) {
+      sum += spectrogram[offset + bin];
+      count++;
+    }
+    let value = count > 0 ? sum / count : 0;
+    value = clamp(value * sensitivity, 0, 1);
+    if (threshold > 0) {
+      value = clamp((value - threshold) / (1 - threshold), 0, 1);
+    }
+    const alpha = value >= previous ? attackAlpha : releaseAlpha;
+    previous = previous + (value - previous) * alpha;
+    env[frame] = previous;
+  }
+  return env;
+}
+
+/**
+ * 纯函数：查表得到某帧的缩放倍率。ampEnabled=false、包络缺失、帧号越界
+ * 或任何数值异常时返回 1（= 旧版行为，逐位不变）。
+ */
+export function ampScaleForFrame(ampEnv, frameIndex, params) {
+  if (!params || params.ampEnabled !== true || !ampEnv) {
+    return 1;
+  }
+  const index = Math.floor(Number(frameIndex));
+  if (!Number.isFinite(index) || index < 0 || index >= ampEnv.length) {
+    return 1;
+  }
+  const intensity = clamp(
+    Number.isFinite(Number(params.ampIntensity)) ? Number(params.ampIntensity) : 0.6,
+    0,
+    1
+  );
+  const scaleMin = Number.isFinite(Number(params.ampScaleMin)) ? Number(params.ampScaleMin) : 1;
+  const scaleMax = Number.isFinite(Number(params.ampScaleMax)) ? Number(params.ampScaleMax) : 1.3;
+  const drive = clamp(Number(ampEnv[index]) || 0, 0, 1);
+  const mapped = clamp(drive * intensity, 0, 1);
+  const scale = scaleMin + (scaleMax - scaleMin) * mapped;
+  const low = Math.min(scaleMin, scaleMax);
+  const high = Math.max(scaleMin, scaleMax);
+  const result = clamp(scale, low, high);
+  return Number.isFinite(result) ? result : 1;
+}

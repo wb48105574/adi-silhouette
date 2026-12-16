@@ -63,37 +63,38 @@
   --amber: var(--warning);
 }
 
-/* ---------- 2. Themes (5) ---------- */
+/* ---------- 2. Themes (12) ---------- */
 
 :root,
 :root[data-theme="graphite"] {
-  /* v2.1 default: restrained WeChat-dark base + Windows deep-purple action. */
-  --bg: #0e1012;
-  --surface-1: #16191c;
-  --surface-2: #1c2024;
-  --surface-3: #24292e;
-  --overlay: #202429;
-  --line: #2a3036;
-  --line-strong: #38414a;
-  --text-1: #f0f1f2;
-  --text-2: #c8cdd2;
-  --text-3: #9aa1a8;
-  --accent-strong: #810068;
-  --accent-strong-hover: #98127e;
-  --on-accent: #ffffff;
-  --accent: #d58bc9;
-  --accent-hover: #e3a3d9;
-  --accent-soft: rgba(213, 139, 201, 0.16);
-  --accent-ring: rgba(213, 139, 201, 0.55);
-  --accent-soft-rgb: 213, 139, 201;
-  --success: #62c98f;
+  /* Beta 0.7.1 default dark: slate blue-gray, no purple cast.
+     accent on bg ≈ 7.3:1, on-accent on accent-strong ≈ 7.0:1. */
+  --bg: #0e1116;
+  --surface-1: #151a21;
+  --surface-2: #1b212a;
+  --surface-3: #232b36;
+  --overlay: #19202a;
+  --line: #2a3440;
+  --line-strong: #3a4757;
+  --text-1: #f1f4f8;
+  --text-2: #c7d0da;
+  --text-3: #96a3b2;
+  --accent-strong: #8da4b8;
+  --accent-strong-hover: #a0b6c8;
+  --on-accent: #0f1720;
+  --accent: #8da4b8;
+  --accent-hover: #a3b8ca;
+  --accent-soft: rgba(141, 164, 184, 0.16);
+  --accent-ring: rgba(141, 164, 184, 0.55);
+  --accent-soft-rgb: 141, 164, 184;
+  --success: #6fcf9a;
   --warning: #e2b45c;
-  --danger: #e77a80;
-  --scrim: rgba(5, 6, 8, 0.62);
+  --danger: #ec8a8f;
+  --scrim: rgba(4, 7, 11, 0.66);
   --checker-a: rgba(255, 255, 255, 0.045);
   --track: rgba(0, 0, 0, 0.32);
-  --accent-rgb: 213, 139, 201;
-  --accent-2-rgb: 213, 139, 201;
+  --accent-rgb: 141, 164, 184;
+  --accent-2-rgb: 141, 164, 184;
   color-scheme: dark;
 }
 
@@ -190,9 +191,43 @@
   color-scheme: dark;
 }
 
-/* v2.1 light: PCL2-inspired cool white/cool gray + deep-purple accent. */
+/* Beta 0.7.1 default light: cool white + slate blue accent.
+   accent on surface-1 ≈ 7.4:1, text-3 on surface-1 ≈ 5.2:1. */
 :root[data-theme="paper"] {
-  --bg: #eef1f5;
+  --bg: #edf1f5;
+  --surface-1: #ffffff;
+  --surface-2: #f4f7fa;
+  --surface-3: #e8edf3;
+  --overlay: #ffffff;
+  --line: #d6dde6;
+  --line-strong: #b9c4d1;
+  --text-1: #18212b;
+  --text-2: #3e4c5a;
+  --text-3: #5f6e7e;
+  --accent-strong: #3f586f;
+  --accent-strong-hover: #33495d;
+  --on-accent: #ffffff;
+  --accent: #3f586f;
+  --accent-hover: #33495d;
+  --accent-soft: #e4ebf2;
+  --accent-soft-rgb: 228, 235, 242;
+  --accent-ring: rgba(63, 88, 111, 0.42);
+  --success: #1f7a4c;
+  --warning: #7a5200;
+  --danger: #b4232e;
+  --scrim: rgba(24, 33, 43, 0.36);
+  --checker-a: rgba(0, 0, 0, 0.05);
+  --track: rgba(0, 0, 0, 0.08);
+  --accent-rgb: 63, 88, 111;
+  --accent-2-rgb: 63, 88, 111;
+  color-scheme: light;
+}
+
+/* ---------- 2b. Beta 7 themes (4 light + 3 rich dark) ---------- */
+
+/* paper-blue — 昼白 · 雾蓝（浅色，冷白 + 雾蓝） */
+:root[data-theme="paper-blue"] {
+  --bg: #f2f4f7;
   --surface-1: #ffffff;
   --surface-2: #f5f7fa;
   --surface-3: #e9edf3;
@@ -202,23 +237,212 @@
   --text-1: #171a20;
   --text-2: #3f4753;
   --text-3: #697381;
-  --accent-strong: #810068;
-  --accent-strong-hover: #6a0056;
+  --accent-strong: #4a7bb5;
+  --accent-strong-hover: #3c6a9f;
   --on-accent: #ffffff;
-  --accent: #810068;
-  --accent-hover: #6a0056;
-  --accent-soft: #f3e4ef;
-  --accent-soft-rgb: 243, 228, 239;
-  --accent-ring: rgba(129, 0, 104, 0.42);
+  --accent: #3a6ea5;
+  --accent-hover: #2f5c8c;
+  --accent-soft: #e7eff7;
+  --accent-soft-rgb: 231, 239, 247;
+  --accent-ring: rgba(74, 123, 181, 0.42);
   --success: #1f8b55;
   --warning: #8a5a00;
   --danger: #b4232e;
   --scrim: rgba(23, 26, 32, 0.36);
   --checker-a: rgba(0, 0, 0, 0.05);
   --track: rgba(0, 0, 0, 0.08);
-  --accent-rgb: 129, 0, 104;
-  --accent-2-rgb: 129, 0, 104;
+  --accent-rgb: 58, 110, 165;
+  --accent-2-rgb: 74, 123, 181;
   color-scheme: light;
+}
+
+/* paper-sage — 昼白 · 鼠尾草（浅色，绿调） */
+:root[data-theme="paper-sage"] {
+  --bg: #f4f5f1;
+  --surface-1: #ffffff;
+  --surface-2: #f6f7f3;
+  --surface-3: #ebede6;
+  --overlay: #ffffff;
+  --line: #dbe0d5;
+  --line-strong: #c2c9ba;
+  --text-1: #20241c;
+  --text-2: #454d3f;
+  --text-3: #6b7363;
+  --accent-strong: #4d7c4f;
+  --accent-strong-hover: #3f6a41;
+  --on-accent: #ffffff;
+  --accent: #3f6a41;
+  --accent-hover: #345a37;
+  --accent-soft: #e8efe4;
+  --accent-soft-rgb: 232, 239, 228;
+  --accent-ring: rgba(77, 124, 79, 0.42);
+  --success: #2f7d4f;
+  --warning: #8a5a00;
+  --danger: #b4232e;
+  --scrim: rgba(32, 36, 28, 0.36);
+  --checker-a: rgba(0, 0, 0, 0.05);
+  --track: rgba(0, 0, 0, 0.08);
+  --accent-rgb: 63, 106, 65;
+  --accent-2-rgb: 77, 124, 79;
+  color-scheme: light;
+}
+
+/* paper-slate — 昼白 · 石板（浅色，蓝灰冷调） */
+:root[data-theme="paper-slate"] {
+  --bg: #eef0f3;
+  --surface-1: #ffffff;
+  --surface-2: #f4f5f7;
+  --surface-3: #e8ebef;
+  --overlay: #ffffff;
+  --line: #d5dae1;
+  --line-strong: #bcc3cc;
+  --text-1: #1a1d21;
+  --text-2: #41474f;
+  --text-3: #68707a;
+  --accent-strong: #46586e;
+  --accent-strong-hover: #39485c;
+  --on-accent: #ffffff;
+  --accent: #3a4c62;
+  --accent-hover: #2f3f52;
+  --accent-soft: #e7ebf0;
+  --accent-soft-rgb: 231, 235, 240;
+  --accent-ring: rgba(70, 88, 110, 0.42);
+  --success: #1f8b55;
+  --warning: #8a5a00;
+  --danger: #b4232e;
+  --scrim: rgba(26, 29, 33, 0.36);
+  --checker-a: rgba(0, 0, 0, 0.05);
+  --track: rgba(0, 0, 0, 0.08);
+  --accent-rgb: 58, 76, 98;
+  --accent-2-rgb: 70, 88, 110;
+  color-scheme: light;
+}
+
+/* paper-lilac — 暖白 · 浅藤紫（低饱和浅色） */
+:root[data-theme="paper-lilac"] {
+  --bg: #f6f3f7;
+  --surface-1: #ffffff;
+  --surface-2: #f8f5fa;
+  --surface-3: #efe9f2;
+  --overlay: #ffffff;
+  --line: #e0d8e6;
+  --line-strong: #c9bfd2;
+  --text-1: #231e28;
+  --text-2: #4a4353;
+  --text-3: #716878;
+  --accent-strong: #8a6aa8;
+  --accent-strong-hover: #765a92;
+  --on-accent: #ffffff;
+  --accent: #6f5590;
+  --accent-hover: #5e4879;
+  --accent-soft: #efe8f5;
+  --accent-soft-rgb: 239, 232, 245;
+  --accent-ring: rgba(138, 106, 168, 0.42);
+  --success: #2f7d4f;
+  --warning: #8a5a00;
+  --danger: #b4232e;
+  --scrim: rgba(35, 30, 40, 0.36);
+  --checker-a: rgba(0, 0, 0, 0.05);
+  --track: rgba(0, 0, 0, 0.08);
+  --accent-rgb: 111, 85, 144;
+  --accent-2-rgb: 138, 106, 168;
+  color-scheme: light;
+}
+
+/* abyss — 深海 · 青蓝（冷蓝黑底 + 亮青强调） */
+:root[data-theme="abyss"] {
+  --bg: #081218;
+  --surface-1: #0e1b23;
+  --surface-2: #12222b;
+  --surface-3: #182c37;
+  --overlay: #12222b;
+  --line: #1f3542;
+  --line-strong: #2a4555;
+  --text-1: #e7f1f5;
+  --text-2: #b6cbd4;
+  --text-3: #7f97a3;
+  --accent-strong: #2ab0ce;
+  --accent-strong-hover: #3fc2de;
+  --on-accent: #041e26;
+  --accent: #2ab0ce;
+  --accent-hover: #3fc2de;
+  --accent-2: #7fdcef;
+  --accent-soft: rgba(42, 176, 206, 0.16);
+  --accent-soft-rgb: 42, 176, 206;
+  --accent-ring: rgba(42, 176, 206, 0.55);
+  --success: #62c98f;
+  --warning: #e2b45c;
+  --danger: #e77a80;
+  --scrim: rgba(4, 8, 12, 0.62);
+  --checker-a: rgba(255, 255, 255, 0.045);
+  --track: rgba(0, 0, 0, 0.32);
+  --accent-rgb: 42, 176, 206;
+  --accent-2-rgb: 127, 220, 239;
+  color-scheme: dark;
+}
+
+/* cobalt — 钴蓝 · 靛蓝（靛蓝底 + 亮钴蓝强调） */
+:root[data-theme="cobalt"] {
+  --bg: #0c0f22;
+  --surface-1: #111430;
+  --surface-2: #161a3b;
+  --surface-3: #1e2348;
+  --overlay: #161a3b;
+  --line: #2a3060;
+  --line-strong: #383f78;
+  --text-1: #eaecf8;
+  --text-2: #bcc0dc;
+  --text-3: #8890b4;
+  --accent-strong: #5b7cf0;
+  --accent-strong-hover: #6f8cf5;
+  --on-accent: #0a1028;
+  --accent: #5b7cf0;
+  --accent-hover: #6f8cf5;
+  --accent-2: #a4b5ff;
+  --accent-soft: rgba(91, 124, 240, 0.18);
+  --accent-soft-rgb: 91, 124, 240;
+  --accent-ring: rgba(91, 124, 240, 0.55);
+  --success: #62c98f;
+  --warning: #e2b45c;
+  --danger: #e77a80;
+  --scrim: rgba(5, 7, 16, 0.62);
+  --checker-a: rgba(255, 255, 255, 0.045);
+  --track: rgba(0, 0, 0, 0.32);
+  --accent-rgb: 91, 124, 240;
+  --accent-2-rgb: 164, 181, 255;
+  color-scheme: dark;
+}
+
+/* crimson — 酒红 · 暮霞（暖棕红底 + 亮绯红强调） */
+:root[data-theme="crimson"] {
+  --bg: #150d0d;
+  --surface-1: #1d1314;
+  --surface-2: #241718;
+  --surface-3: #2e1e20;
+  --overlay: #241718;
+  --line: #3a2526;
+  --line-strong: #4a3032;
+  --text-1: #f4ebeb;
+  --text-2: #cfb8b9;
+  --text-3: #9d8284;
+  --accent-strong: #e0524c;
+  --accent-strong-hover: #ee665f;
+  --on-accent: #2b0a08;
+  --accent: #e0524c;
+  --accent-hover: #ee665f;
+  --accent-2: #f29a8c;
+  --accent-soft: rgba(224, 82, 76, 0.16);
+  --accent-soft-rgb: 224, 82, 76;
+  --accent-ring: rgba(224, 82, 76, 0.55);
+  --success: #62c98f;
+  --warning: #e2b45c;
+  --danger: #e77a80;
+  --scrim: rgba(10, 5, 5, 0.62);
+  --checker-a: rgba(255, 255, 255, 0.045);
+  --track: rgba(0, 0, 0, 0.32);
+  --accent-rgb: 224, 82, 76;
+  --accent-2-rgb: 242, 154, 140;
+  color-scheme: dark;
 }
 
 /* ---------- 3. Base ---------- */
@@ -306,44 +530,15 @@ button:disabled {
   gap: var(--space-3);
 }
 
-/* Flat tile; the two-tone gradient bars stay as brand identity. */
+/* The application icon itself is the brand mark (the violet silhouette). */
 .brand-mark {
   width: 32px;
   height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-}
-
-.brand-mark i {
   display: block;
-  width: 3px;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, var(--accent-strong), var(--accent));
-}
-
-.brand-mark i:nth-child(1) {
-  height: 8px;
-}
-
-.brand-mark i:nth-child(2) {
-  height: 14px;
-}
-
-.brand-mark i:nth-child(3) {
-  height: 20px;
-}
-
-.brand-mark i:nth-child(4) {
-  height: 12px;
-}
-
-.brand-mark i:nth-child(5) {
-  height: 6px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-md);
+  object-fit: contain;
+  user-select: none;
 }
 
 .brand-title {
@@ -436,7 +631,7 @@ button:disabled {
   color: var(--text-1);
 }
 
-/* Exactly one solid accent button per screen — deep-purple fill + white text. */
+/* Exactly one solid accent button per screen — accent-strong fill + on-accent text. */
 .btn-primary {
   border-color: transparent;
   background: var(--accent-strong);
@@ -777,9 +972,11 @@ button:disabled {
 }
 
 .seg-btn.is-active {
-  border-color: transparent;
-  background: var(--accent-strong);
-  color: var(--on-accent);
+  /* §5.2 low-purple fallback (only reached when a segmented has no
+     .has-thumb): selected = tint + border, not a solid accent-strong slab. */
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--text-1);
   font-weight: 600;
 }
 
@@ -869,14 +1066,17 @@ button:disabled {
     background-color var(--duration-fast) var(--ease-out);
 }
 
+/* §5.2 low-purple rule: the ON toggle is a tint + border, not a solid
+   accent-strong fill. The knob carries the accent so the "on" state reads
+   without a large colored slab. */
 .toggle-row input:checked + .toggle-track {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.16);
 }
 
 .toggle-row input:checked + .toggle-track span {
   transform: translateX(12px);
-  background: var(--on-accent);
+  background: var(--accent);
 }
 
 /* M3 state dot on the knob: open = filled dot, cross-faded via opacity. */
@@ -1204,7 +1404,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent-strong);
+  background: var(--accent);
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform var(--duration-base) linear;
@@ -1426,7 +1626,7 @@ button:disabled {
   -webkit-appearance: none;
   border-radius: 50%;
   border: 2px solid var(--surface-1);
-  background: var(--accent-strong);
+  background: var(--accent);
   cursor: pointer;
 }
 
@@ -1561,6 +1761,15 @@ button.section-heading:hover {
   margin-bottom: var(--space-3);
 }
 
+/* Beta 7 鼓点缩放：amp 关闭时依赖控件的视觉禁用态。 */
+.control.is-disabled {
+  opacity: 0.45;
+}
+
+.control.is-disabled .control-head {
+  color: var(--text-3);
+}
+
 .control:last-child {
   margin-bottom: var(--space-1);
 }
@@ -1660,10 +1869,13 @@ input[type="range"] {
   appearance: none;
   -webkit-appearance: none;
   border-radius: var(--radius-pill);
+  /* §5.2 low-purple rule: slider filled segment uses --accent (brighter),
+     never the deep --accent-strong, so sliders don't paint a large purple
+     slab in graphite/paper. */
   background: linear-gradient(
     90deg,
-    var(--accent-strong) 0%,
-    var(--accent-strong) var(--range-fill, 0%),
+    var(--accent) 0%,
+    var(--accent) var(--range-fill, 0%),
     var(--track) var(--range-fill, 0%),
     var(--track) 100%
   );
@@ -2055,7 +2267,7 @@ input[type="color"]::-webkit-color-swatch {
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent-strong);
+  background: var(--accent);
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform var(--duration-base) linear;
@@ -2213,11 +2425,90 @@ input[type="color"]::-webkit-color-swatch {
 /* ---------- 21. Settings / themes ---------- */
 
 .settings-modal {
-  width: min(560px, calc(100vw - 40px));
+  width: min(880px, calc(100vw - 40px));
+  /* Beta 0.7.1: fixed outer frame; panels scroll inside, header/footer stay put. */
+  height: min(660px, calc(100vh - 72px));
+  max-height: calc(100vh - 72px);
+  min-height: 0;
+}
+
+.settings-modal > .modal-head,
+.settings-modal > .modal-foot {
+  flex: 0 0 auto;
 }
 
 .settings-body {
-  padding: 2px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.settings-nav {
+  border-right: 1px solid var(--line);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface-2);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.settings-nav-item {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: none;
+  background: transparent;
+  text-align: left;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  transition: background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.settings-nav-item:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.settings-nav-item[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  /* Beta 0.7.3 activation indicator: transform-only nudge toward the
+     content column (snaps to none under prefers-reduced-motion). */
+  transform: translateX(2px);
+}
+
+.settings-nav-icon {
+  display: inline-flex;
+  color: currentColor;
+}
+
+.settings-nav-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.settings-panels {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--space-4) var(--space-5);
+}
+
+.settings-panel[hidden] {
+  display: none;
 }
 
 .settings-label {
@@ -2228,10 +2519,236 @@ input[type="color"]::-webkit-color-swatch {
   line-height: 18px;
 }
 
+/* Storage / update rows */
+.settings-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-row:last-of-type {
+  border-bottom: none;
+}
+
+.settings-row-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-row-title {
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.settings-row-sub {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.settings-row-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+  max-width: 55%;
+}
+
+.settings-path {
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.settings-warning {
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--warning);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* Update panel: offline rollback list */
+.rollback-list {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.rollback-empty,
+.rollback-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.rollback-empty {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.rollback-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rollback-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.rollback-current {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.rollback-sub {
+  margin-top: 1px;
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+
+.rollback-action {
+  flex: 0 0 auto;
+}
+
+.rollback-status {
+  margin-top: var(--space-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.chip-accent {
+  border-color: rgba(var(--accent-rgb), 0.4);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* About panel */
+.about-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: var(--space-4) 0 var(--space-2);
+}
+
+.about-mark {
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-3);
+}
+
+.about-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.about-tagline {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.about-chips {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.about-link {
+  margin-bottom: var(--space-3);
+}
+
+.about-copyright {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.overwrite-target {
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.preset-select-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.preset-select-row .select {
+  flex: 1;
+  min-width: 0;
+}
+
 .theme-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
+}
+
+.theme-group-label {
+  grid-column: 1 / -1;
+  margin-top: var(--space-2);
+  padding-left: 2px;
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 16px;
+}
+
+.theme-group-label:first-child {
+  margin-top: 0;
 }
 
 .theme-card {
@@ -2330,6 +2847,191 @@ input[type="color"]::-webkit-color-swatch {
   line-height: 16px;
 }
 
+/* Beta 0.7.1: follow-system-appearance switch */
+.theme-auto {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: var(--space-3);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.theme-auto-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.theme-auto-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-auto-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.theme-auto-title {
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.theme-auto-sub {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.theme-auto-toggle {
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+/* Beta 0.7.1: uninstall entry in About, confirmation dialog, danger button */
+.btn-danger {
+  flex: 0 0 auto;
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: transparent;
+  color: var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.btn-danger.btn-danger-confirm {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.btn-danger.btn-danger-confirm:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+.settings-danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+.settings-danger-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-danger-title {
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.settings-danger-sub {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.modal-backdrop.modal-top {
+  z-index: 60;
+}
+
+.uninstall-lead {
+  margin: 0 0 var(--space-3);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.uninstall-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.uninstall-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.uninstall-option:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.uninstall-option input {
+  margin: 2px 0 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent-strong);
+}
+
+.uninstall-option:has(input:checked) {
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+}
+
+.uninstall-option:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.uninstall-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.uninstall-option-title {
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.uninstall-option-sub {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.uninstall-note {
+  margin-top: var(--space-3);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.uninstall-error {
+  margin-top: 10px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 16px;
+}
+
 /* M6: whole-page color cross-fade while switching themes. The class is
    mounted only for 260ms by JS (theme-switching); 260ms ≈ --duration-slow,
    M6-only value, do not widen. Without !important this cannot beat the
@@ -2356,10 +3058,80 @@ html.theme-switching *::after {
   }
 }
 
+@media (max-width: 700px) {
+  .modal-backdrop {
+    padding: var(--space-2);
+  }
+
+  .settings-modal {
+    width: calc(100vw - 16px);
+    height: min(660px, calc(100vh - 16px));
+    max-height: calc(100vh - 16px);
+  }
+
+  .settings-modal .modal-head {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .settings-modal .modal-foot {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .settings-body {
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
+
+  .settings-panels {
+    padding: var(--space-3);
+  }
+
+  .theme-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-row {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .settings-row-controls {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .settings-danger-zone {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .uninstall-option {
+    padding: var(--space-2);
+  }
+}
+
+@media (max-width: 480px) {
+  .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .settings-nav-item {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
 /* ---------- 23. Reduced motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .brand-mark i,
   .empty-visual i {
     animation: none !important;
   }
@@ -2451,5 +3223,230 @@ html.theme-switching *::after {
 
   .spinner {
     animation-duration: 1.6s;
+  }
+}
+
+/* ==========================================================================
+   Beta 0.7.3 — motion addenda (docs/beta073-interaction-spec.md §4–§6)
+   24 settings panel switch · 25 reset popover · 26 in-app confirm modals
+   · 27 reduced motion. Additive only: no existing token, theme, modal or
+   print rule is modified.
+   ========================================================================== */
+
+/* ---------- 24. Beta 0.7.3 — settings panel switch ---------- */
+
+/* activateSettingsPanel() (app.js) hides the old panel immediately, then
+   removes → reflows → re-adds .is-entering on the new one so every tab
+   switch replays this enter; rapid tab clicks interrupt and restart it.
+   Keyframes touch opacity + transform only — no width/height/left/top. */
+@keyframes settings-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.settings-panel.is-entering {
+  animation: settings-panel-enter 180ms var(--ease-out) backwards;
+}
+
+/* ---------- 25. Beta 0.7.3 — reset popover (#resetPopover) ---------- */
+
+/* Non-modal confirmation popover shared by #panelResetBtn and #resetBtn.
+   JS contract (app.js openModalElement/closeModalElement): .hidden class
+   for display, .is-open for the enter, .is-closing during the exit fade;
+   the close timer (220ms) outlasts the 180ms transition. Positioning is
+   pure CSS anchor positioning driven by data-reset-source — the element
+   must never carry inline left/top. */
+.popover {
+  position: fixed;
+  z-index: 70; /* above the settings modal (50) and .modal-top (60) */
+  width: min(300px, calc(100vw - 24px)); /* never overflow a narrow window */
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--overlay);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text-1);
+  /* Title/text each occupy a full row; the action row (direct buttons or
+     a .popover-actions wrapper) packs to the trailing edge. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  transform-origin: top right;
+  transition: opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+  /* Invisible = never hit-testable; a half-faded popover must not swallow
+     the outside click that is closing it. */
+  pointer-events: none;
+}
+
+/* Attribute-hidden fallback (the app uses the .hidden class, whose
+   display:none !important already wins over the flex display above). */
+.popover[hidden] {
+  display: none;
+}
+
+/* Opens from below its trigger, so it slides down into place. */
+.popover[data-reset-source="sidebar"] {
+  transform: translateY(4px) scale(0.98);
+  transform-origin: bottom left;
+}
+
+.popover.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.popover.is-closing {
+  pointer-events: none;
+}
+
+.popover-title {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.popover-text {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.popover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Arrow: a rotated square straddling the popover edge, painted with the
+   same tokens as the popover so it reads as one surface in all 12 themes. */
+.popover::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--line);
+  background: var(--overlay);
+}
+
+/* Below #panelResetBtn, right edges aligned; arrow points up at it. */
+.popover[data-reset-source="panel"]::after {
+  top: -6px;
+  right: 14px;
+  transform: rotate(45deg);
+  border-right: none;
+  border-bottom: none;
+}
+
+/* Above #resetBtn, left edges aligned; arrow points down at it. */
+.popover[data-reset-source="sidebar"]::after {
+  bottom: -6px;
+  left: 14px;
+  transform: rotate(45deg);
+  border-top: none;
+  border-left: none;
+}
+
+/* Anchor names live on the two trigger buttons (spec §6 anchors). */
+#panelResetBtn {
+  anchor-name: --beta073-reset-panel;
+}
+
+#resetBtn {
+  anchor-name: --beta073-reset-sidebar;
+}
+
+.popover[data-reset-source="panel"] {
+  position-anchor: --beta073-reset-panel;
+  top: calc(anchor(bottom) + 8px);
+  right: anchor(right);
+}
+
+.popover[data-reset-source="sidebar"] {
+  position-anchor: --beta073-reset-sidebar;
+  /* bottom = distance from the viewport's bottom edge to the anchor's top
+     edge, +8px, so the popover's bottom edge floats 8px ABOVE #resetBtn. */
+  bottom: calc(anchor(top) + 8px);
+  left: anchor(left);
+  /* If the sidebar is scrolled so an above-placement would leave the
+     viewport, flip below the button instead. Best-effort: the declaration
+     is dropped silently on engines without position-try-fallbacks. */
+  position-try-fallbacks: flip-block;
+}
+
+/* ---------- 26. Beta 0.7.3 — in-app confirm modals ---------- */
+
+/* #rollbackModal and #closeChoiceModal reuse the existing machinery and
+   therefore need no new entrance/exit rules: .modal-backdrop.modal-top
+   gives z-index 60 (above the settings modal's 50) with the 200ms scrim
+   fade, .modal.modal-small gives the 220ms opacity + translateY(4px)
+   scale(.98) enter, and .modal-backdrop.is-closing disables pointer
+   events from the first closing frame so the exit never blocks clicks.
+   Head/body/copy come from .modal-head/.modal-title/.uninstall-lead, the
+   remember switches from .toggle-row.compact (focus ring included). */
+
+/* Action rows wrap instead of overflowing when the window is narrow. */
+#rollbackModal .modal-foot,
+#closeChoiceModal .modal-foot {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  /* Stack the two choices full-width for touch/small windows; DOM order
+     keeps the ghost action first and the primary choice last. */
+  #rollbackModal .modal-foot,
+  #closeChoiceModal .modal-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #rollbackModal .modal-foot .btn,
+  #closeChoiceModal .modal-foot .btn {
+    width: 100%;
+  }
+}
+
+/* ---------- 27. Beta 0.7.3 — reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  /* D2: panels switch instantly. */
+  .settings-panel.is-entering {
+    animation: none;
+  }
+
+  /* Activation indicator snaps with the existing color transition. */
+  .settings-nav-item {
+    transition: background-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+  }
+
+  .settings-nav-item[aria-selected="true"] {
+    transform: none;
+  }
+
+  /* Popover: no slide/scale, brief fade only — mirrors the .modal rule
+     above (140ms). Selectors match the base specificity so they win. */
+  .popover,
+  .popover.is-open,
+  .popover[data-reset-source] {
+    transform: none;
+    transition: opacity 140ms var(--ease-out);
   }
 }

@@ -6,6 +6,17 @@ ADI Silhouette 是一款为 Windows 打造的音频频谱 / 波形可视化工�
 
 ## 下载
 
+### Beta 0.7.3（预发布）
+
+> 这是当前测试中的 Beta 版本，不是正式版。正式版 0.1.0 继续保留在下方。
+
+- **安装引导（推荐）**：[ADI-Silhouette-Setup-v0.7.3-beta.exe](https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/ADI-Silhouette-Setup-v0.7.3-beta.exe)，约 60 KB。
+- **免安装完整包**：[adi-silhouette-v0.7.3-beta-portable.7z](https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/adi-silhouette-v0.7.3-beta-portable.7z)，约 109 MiB。
+- **校验文件**：[SHA256SUMS-v0.7.3-beta.txt](https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/SHA256SUMS-v0.7.3-beta.txt)。
+- **更新说明**：[Beta 0.7.3 更新内容](docs/README-beta-0.7.3.txt) · [Release 页面](https://github.com/wb48105574/adi-silhouette/releases/tag/v0.7.3-beta)
+
+### 正式版 0.1.0
+
 最新正式版见 [Releases](https://github.com/wb48105574/adi-silhouette/releases)。每个版本只提供两个下载，按需要选一个即可：
 
 - **安装引导（推荐）**：`ADI-Silhouette-Setup.exe`，约 45 KB。引导程序从 GitHub 官方 Release 直接下载完整免安装包，支持断点续传与 SHA-256 校验。安装时可以：

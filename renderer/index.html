@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="graphite">
+<html lang="zh-CN" data-theme="graphite" data-theme-mode="auto">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -14,9 +14,7 @@
     <div class="app-shell">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">
-            <i></i><i></i><i></i><i></i><i></i>
-          </div>
+          <img class="brand-mark" src="icon.png" alt="" draggable="false" />
           <div class="brand-copy">
             <div class="brand-title">ADI Silhouette</div>
             <div class="brand-sub">音频频谱 · 透明视频导出</div>
@@ -100,7 +98,13 @@
               <span>预设</span>
               <span class="muted">快速切换风格</span>
             </div>
-            <select id="presetSelect" class="select" aria-label="预设"></select>
+            <div class="preset-select-row">
+              <select id="presetSelect" class="select" aria-label="预设"></select>
+              <button id="renamePresetBtn" class="icon-btn" type="button" title="重命名预设" aria-label="重命名预设" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+              </button>
+            </div>
+            <input id="presetRenameInput" class="input hidden" type="text" maxlength="40" aria-label="预设名称" />
             <div class="preset-actions">
               <button id="savePresetBtn" class="btn btn-soft" type="button">保存当前</button>
               <button id="deletePresetBtn" class="btn btn-ghost" type="button">删除</button>
@@ -122,7 +126,7 @@
             </div>
           </div>
 
-          <div class="preview-wrap" id="previewWrap">
+          <div class="preview-wrap" id="previewWrap" data-demo-mode="ambient">
             <canvas id="previewCanvas" width="1280" height="720"></canvas>
             <div id="emptyState" class="empty-state">
               <div class="empty-visual" aria-hidden="true">
@@ -177,6 +181,14 @@
             <button id="panelResetBtn" class="icon-btn" type="button" title="恢复默认" aria-label="恢复默认参数">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg>
             </button>
+            <div id="resetPopover" class="popover hidden" role="dialog" aria-modal="false" aria-labelledby="resetPopoverTitle" data-reset-source="">
+              <div class="popover-title" id="resetPopoverTitle">恢复默认参数？</div>
+              <div class="popover-text" id="resetPopoverText">参数区恢复出厂值并切回「氛围 · 渐变」预设；已保存的预设、设置与导出位置不会被删除。</div>
+              <div class="popover-actions">
+                <button id="resetCancelBtn" class="btn btn-ghost" type="button">取消</button>
+                <button id="resetConfirmBtn" class="btn btn-primary" type="button">恢复默认</button>
+              </div>
+            </div>
           </div>
 
           <div class="panel-scroll">
@@ -260,6 +272,91 @@
               <div class="control">
                 <div class="control-head"><span>波形窗口</span><span class="value-editor" data-for="waveformWindow"><input class="value-input" id="waveformWindowValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="waveformWindow 数值" /><span class="value-unit" id="waveformWindowUnit"></span></span></div>
                 <input id="waveformWindow" type="range" min="0.8" max="6" step="0.1" value="2.4" aria-label="波形窗口" />
+              </div>
+
+                </div>
+              </div>
+            </section>
+
+            <section class="control-section">
+              <button class="section-heading" type="button" aria-expanded="true">
+                <span>鼓点缩放</span>
+                <span class="section-chevron" aria-hidden="true">‹</span>
+              </button>
+              <div class="section-body">
+                <div class="section-body-inner">
+
+              <label class="toggle-row">
+                <input id="ampEnabled" type="checkbox" />
+                <span class="toggle-track"><span></span></span>
+                <span>启用鼓点缩放（随低频冲击缩放整组柱高）</span>
+              </label>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>驱动频段</span></div>
+                <div class="segmented segmented-small" id="ampSourceControl">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button class="seg-btn is-active" data-amp-source="low" type="button" aria-pressed="true">低频</button>
+                  <button class="seg-btn" data-amp-source="full" type="button" aria-pressed="false">全频段</button>
+                </div>
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>低频分界</span><span class="value-editor" data-for="ampLowCutoff"><input class="value-input" id="ampLowCutoffValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampLowCutoff 数值" /><span class="value-unit" id="ampLowCutoffUnit"></span></span></div>
+                <input id="ampLowCutoff" type="range" min="40" max="400" step="5" value="160" aria-label="低频分界" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>鼓点灵敏度</span><span class="value-editor" data-for="ampSensitivity"><input class="value-input" id="ampSensitivityValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampSensitivity 数值" /><span class="value-unit" id="ampSensitivityUnit"></span></span></div>
+                <input id="ampSensitivity" type="range" min="0.1" max="5" step="0.05" value="1.2" aria-label="鼓点灵敏度" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>触发门限</span><span class="value-editor" data-for="ampThreshold"><input class="value-input" id="ampThresholdValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampThreshold 数值" /><span class="value-unit" id="ampThresholdUnit"></span></span></div>
+                <input id="ampThreshold" type="range" min="0" max="0.6" step="0.005" value="0.05" aria-label="触发门限" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>起音</span><span class="value-editor" data-for="ampAttackMs"><input class="value-input" id="ampAttackMsValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampAttackMs 数值" /><span class="value-unit" id="ampAttackMsUnit"></span></span></div>
+                <input id="ampAttackMs" type="range" min="1" max="200" step="1" value="20" aria-label="鼓点起音" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>释放</span><span class="value-editor" data-for="ampReleaseMs"><input class="value-input" id="ampReleaseMsValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampReleaseMs 数值" /><span class="value-unit" id="ampReleaseMsUnit"></span></span></div>
+                <input id="ampReleaseMs" type="range" min="20" max="1500" step="10" value="300" aria-label="鼓点释放" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>缩放强度</span><span class="value-editor" data-for="ampIntensity"><input class="value-input" id="ampIntensityValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampIntensity 数值" /><span class="value-unit" id="ampIntensityUnit"></span></span></div>
+                <input id="ampIntensity" type="range" min="0" max="1" step="0.01" value="0.6" aria-label="缩放强度" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>最小倍率</span><span class="value-editor" data-for="ampScaleMin"><input class="value-input" id="ampScaleMinValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampScaleMin 数值" /><span class="value-unit" id="ampScaleMinUnit"></span></span></div>
+                <input id="ampScaleMin" type="range" min="0.3" max="2" step="0.01" value="1" aria-label="最小倍率" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>最大倍率</span><span class="value-editor" data-for="ampScaleMax"><input class="value-input" id="ampScaleMaxValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="12" aria-label="ampScaleMax 数值" /><span class="value-unit" id="ampScaleMaxUnit"></span></span></div>
+                <input id="ampScaleMax" type="range" min="0.3" max="2" step="0.01" value="1.3" aria-label="最大倍率" />
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>缩放锚点</span></div>
+                <div class="segmented segmented-small" id="ampAnchorControl">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button class="seg-btn is-active" data-amp-anchor="bottom" type="button" aria-pressed="true">底部</button>
+                  <button class="seg-btn" data-amp-anchor="center" type="button" aria-pressed="false">中心</button>
+                </div>
+              </div>
+
+              <div class="control amp-dependent">
+                <div class="control-head"><span>基线跟随缩放</span></div>
+                <div class="segmented segmented-small" id="ampBaselineControl">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  <button class="seg-btn is-active" data-amp-baseline="false" type="button" aria-pressed="true">固定</button>
+                  <button class="seg-btn" data-amp-baseline="true" type="button" aria-pressed="false">跟随</button>
+                </div>
               </div>
 
                 </div>
@@ -378,7 +475,7 @@
               </div>
 
               <div class="palette-block">
-                <div class="palette-head"><span>日推推荐</span><span>点击应用双色</span></div>
+                <div class="palette-head"><span>推荐配色</span><span>点击应用双色</span></div>
                 <div class="palette-grid" id="paletteGrid"></div>
               </div>
 
@@ -408,7 +505,7 @@
         <div class="status-right">
           <span id="formatHint">默认导出：MOV / QTRLE + Alpha</span>
           <span class="status-sep"></span>
-          <span id="appVersion">v0.1.0</span>
+          <span id="appVersion">正式版 0.1.0 · Beta 0.7.3</span>
         </div>
       </footer>
     </div>
@@ -536,86 +633,385 @@
             <span class="field-label">预设名称</span>
             <input id="presetNameInput" class="input" type="text" maxlength="40" placeholder="例如：氛围渐变 01" />
           </label>
+          <div class="compat-note">“保存”会用当前参数覆盖同名预设；“另存为新预设”总是生成新预设。</div>
         </div>
         <div class="modal-foot">
           <button id="presetCancelBtn" class="btn btn-ghost" type="button">取消</button>
+          <button id="presetSaveAsBtn" class="btn btn-ghost" type="button">另存为新预设</button>
           <button id="presetConfirmBtn" class="btn btn-primary" type="button">保存</button>
         </div>
       </div>
     </div>
 
-    <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="外观设置">
-      <div class="modal modal-small settings-modal">
+    <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="设置">
+      <div class="modal settings-modal">
         <div class="modal-head">
           <div>
-            <div class="modal-title">外观设置</div>
-            <div class="modal-sub">界面主题 · 不影响导出素材</div>
+            <div class="modal-title">设置</div>
+            <div class="modal-sub">外观 · 保存位置 · 更新 · 关于</div>
           </div>
           <button id="settingsCloseBtn" class="icon-btn" type="button" aria-label="关闭">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
         <div class="modal-body settings-body">
-          <div class="settings-label">界面主题</div>
-          <div class="theme-grid" id="themeGrid">
-            <button class="theme-card" data-theme="graphite" type="button" aria-pressed="false">
-              <span class="theme-swatches">
-                <span class="theme-swatch" style="--s1:#16191c;--s2:#810068"></span>
-                <span class="theme-swatch" style="--s1:#d58bc9;--s2:#2a3036"></span>
-              </span>
-              <span class="theme-card-copy">
-                <span class="theme-card-title">深色 · 主界面</span>
-                <span class="theme-card-sub">微信暗色 + 深紫强调</span>
-              </span>
+          <nav class="settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+            <button class="settings-nav-item" data-panel="appearance" role="tab" aria-selected="true" aria-controls="panel-appearance" id="nav-appearance" type="button">
+              <span class="settings-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.2v2.6M12 19.2v2.6M2.2 12h2.6M19.2 12h2.6M5.1 5.1l1.8 1.8M17.1 17.1l1.8 1.8M18.9 5.1l-1.8 1.8M6.9 17.1l-1.8 1.8"/></svg></span>
+              外观
             </button>
-            <button class="theme-card" data-theme="bili" type="button" aria-pressed="false">
-              <span class="theme-swatches">
-                <span class="theme-swatch" style="--s1:#fb7299;--s2:#ff9eb5"></span>
-                <span class="theme-swatch" style="--s1:#ff9eb5;--s2:#fb7299"></span>
-              </span>
-              <span class="theme-card-copy">
-                <span class="theme-card-title">夜航 · 粉</span>
-                <span class="theme-card-sub">B 站式深灰 + 樱粉</span>
-              </span>
+            <button class="settings-nav-item" data-panel="storage" role="tab" aria-selected="false" aria-controls="panel-storage" id="nav-storage" type="button">
+              <span class="settings-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+              保存位置
             </button>
-            <button class="theme-card" data-theme="wechat" type="button" aria-pressed="false">
-              <span class="theme-swatches">
-                <span class="theme-swatch" style="--s1:#07c160;--s2:#95ec69"></span>
-                <span class="theme-swatch" style="--s1:#95ec69;--s2:#07c160"></span>
-              </span>
-              <span class="theme-card-copy">
-                <span class="theme-card-title">青柠 · 绿</span>
-                <span class="theme-card-sub">微信式深灰 + 青绿</span>
-              </span>
+            <button class="settings-nav-item" data-panel="update" role="tab" aria-selected="false" aria-controls="panel-update" id="nav-update" type="button">
+              <span class="settings-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></span>
+              更新
             </button>
-            <button class="theme-card" data-theme="amber" type="button" aria-pressed="false">
-              <span class="theme-swatches">
-                <span class="theme-swatch" style="--s1:#d6b36a;--s2:#c98f7a"></span>
-                <span class="theme-swatch" style="--s1:#e8d3a8;--s2:#d6b36a"></span>
-              </span>
-              <span class="theme-card-copy">
-                <span class="theme-card-title">暖棕 · 胶片</span>
-                <span class="theme-card-sub">低饱和暖灰 + 沙金</span>
-              </span>
+            <button class="settings-nav-item" data-panel="about" role="tab" aria-selected="false" aria-controls="panel-about" id="nav-about" type="button">
+              <span class="settings-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg></span>
+              关于
             </button>
-            <button class="theme-card" data-theme="paper" type="button" aria-pressed="false">
-              <span class="theme-swatches">
-                <span class="theme-swatch" style="--s1:#ffffff;--s2:#810068"></span>
-                <span class="theme-swatch" style="--s1:#eef1f5;--s2:#bec7d3"></span>
-              </span>
-              <span class="theme-card-copy">
-                <span class="theme-card-title">亮色 · 工作台</span>
-                <span class="theme-card-sub">冷白冷灰 + 深紫强调</span>
-              </span>
-              <span class="theme-chip">浅色</span>
-            </button>
-          </div>
-          <div class="settings-note">
-            主题只改变软件界面。导出素材的透明度、颜色仍由右侧“颜色”和“日推推荐”控制。
+          </nav>
+
+          <div class="settings-panels">
+            <section class="settings-panel is-active" data-panel="appearance" role="tabpanel" aria-labelledby="nav-appearance" id="panel-appearance">
+              <div class="settings-label">界面主题</div>
+              <div class="theme-auto">
+                <span class="theme-auto-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg></span>
+                <div class="theme-auto-copy">
+                  <div class="theme-auto-title">跟随系统外观</div>
+                  <div class="theme-auto-sub" id="themeModeStatus">系统为暗色时使用默认深色主题，亮色时使用默认浅色主题。</div>
+                </div>
+                <label class="toggle-row compact theme-auto-toggle" title="跟随系统外观">
+                  <input id="followSystemTheme" type="checkbox" role="switch" aria-label="跟随系统外观" />
+                  <span class="toggle-track"><span></span></span>
+                </label>
+              </div>
+              <div class="theme-grid" id="themeGrid">
+                <div class="theme-group-label">暗色</div>
+                <button class="theme-card" data-theme="graphite" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#151a21;--s2:#8da4b8"></span>
+                    <span class="theme-swatch" style="--s1:#8da4b8;--s2:#232b36"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">深色 · 主界面</span>
+                    <span class="theme-card-sub">石板蓝灰 + 雾蓝强调</span>
+                  </span>
+                </button>
+                <button class="theme-card" data-theme="bili" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#fb7299;--s2:#ff9eb5"></span>
+                    <span class="theme-swatch" style="--s1:#ff9eb5;--s2:#fb7299"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">夜航 · 粉</span>
+                    <span class="theme-card-sub">炭灰底 + 樱粉强调</span>
+                  </span>
+                </button>
+                <button class="theme-card" data-theme="wechat" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#07c160;--s2:#95ec69"></span>
+                    <span class="theme-swatch" style="--s1:#95ec69;--s2:#07c160"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">青柠 · 绿</span>
+                    <span class="theme-card-sub">深灰底 + 青柠绿强调</span>
+                  </span>
+                </button>
+                <button class="theme-card" data-theme="amber" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#d6b36a;--s2:#c98f7a"></span>
+                    <span class="theme-swatch" style="--s1:#e8d3a8;--s2:#d6b36a"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">暖棕 · 胶片</span>
+                    <span class="theme-card-sub">暖棕底 + 沙金强调</span>
+                  </span>
+                </button>
+                <button class="theme-card" data-theme="abyss" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#2ab0ce;--s2:#7fdcef"></span>
+                    <span class="theme-swatch" style="--s1:#7fdcef;--s2:#2ab0ce"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">深海 · 青蓝</span>
+                    <span class="theme-card-sub">深海蓝黑 + 亮青强调</span>
+                  </span>
+                </button>
+                <button class="theme-card" data-theme="cobalt" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#5b7cf0;--s2:#a4b5ff"></span>
+                    <span class="theme-swatch" style="--s1:#a4b5ff;--s2:#5b7cf0"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">钴蓝 · 靛蓝</span>
+                    <span class="theme-card-sub">靛蓝底 + 亮钴蓝强调</span>
+                  </span>
+                </button>
+                <button class="theme-card" data-theme="crimson" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#e0524c;--s2:#f29a8c"></span>
+                    <span class="theme-swatch" style="--s1:#f29a8c;--s2:#e0524c"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">酒红 · 暮霞</span>
+                    <span class="theme-card-sub">暖棕红底 + 亮绯红强调</span>
+                  </span>
+                </button>
+                <div class="theme-group-label">浅色</div>
+                <button class="theme-card" data-theme="paper" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#ffffff;--s2:#3f586f"></span>
+                    <span class="theme-swatch" style="--s1:#3f586f;--s2:#e8edf3"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">亮色 · 工作台</span>
+                    <span class="theme-card-sub">冷白底 + 石板蓝强调</span>
+                  </span>
+                  <span class="theme-chip">浅色</span>
+                </button>
+                <button class="theme-card" data-theme="paper-blue" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#ffffff;--s2:#4a7bb5"></span>
+                    <span class="theme-swatch" style="--s1:#f2f4f7;--s2:#3a6ea5"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">昼白 · 雾蓝</span>
+                    <span class="theme-card-sub">冷白 + 单一雾蓝强调</span>
+                  </span>
+                  <span class="theme-chip">浅色</span>
+                </button>
+                <button class="theme-card" data-theme="paper-sage" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#ffffff;--s2:#4d7c4f"></span>
+                    <span class="theme-swatch" style="--s1:#f4f5f1;--s2:#3f6a41"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">昼白 · 鼠尾草</span>
+                    <span class="theme-card-sub">冷白 + 鼠尾草绿</span>
+                  </span>
+                  <span class="theme-chip">浅色</span>
+                </button>
+                <button class="theme-card" data-theme="paper-slate" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#ffffff;--s2:#46586e"></span>
+                    <span class="theme-swatch" style="--s1:#eef0f3;--s2:#3a4c62"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">昼白 · 石板</span>
+                    <span class="theme-card-sub">冷白 + 石板蓝灰</span>
+                  </span>
+                  <span class="theme-chip">浅色</span>
+                </button>
+                <button class="theme-card" data-theme="paper-lilac" type="button" aria-pressed="false">
+                  <span class="theme-swatches">
+                    <span class="theme-swatch" style="--s1:#ffffff;--s2:#8a6aa8"></span>
+                    <span class="theme-swatch" style="--s1:#f6f3f7;--s2:#6f5590"></span>
+                  </span>
+                  <span class="theme-card-copy">
+                    <span class="theme-card-title">暖白 · 浅藤紫</span>
+                    <span class="theme-card-sub">暖白底 + 低饱和藤紫</span>
+                  </span>
+                  <span class="theme-chip">浅色</span>
+                </button>
+              </div>
+              <div class="settings-note">
+                主题只改变软件界面。导出素材的透明度、颜色仍由右侧“颜色”和“推荐配色”控制。
+              </div>
+            </section>
+
+            <section class="settings-panel" data-panel="storage" role="tabpanel" aria-labelledby="nav-storage" id="panel-storage" hidden>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <div class="settings-row-title">默认导出位置</div>
+                  <div class="settings-row-sub">导出视频与 PNG 序列将默认保存到这里；每次导出前仍可在导出弹窗里改。</div>
+                </div>
+            <div class="settings-row-controls">
+              <code id="exportDirText" class="settings-path" title=""></code>
+              <button id="exportDirChooseBtn" class="btn btn-soft" type="button">选择</button>
+              <button id="exportDirClearBtn" class="btn btn-ghost" type="button">清除</button>
+            </div>
+              </div>
+
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <div class="settings-row-title">预设保存位置</div>
+                  <div class="settings-row-sub">个人预设 JSON 的存放目录；更改后现有预设会自动迁移过去。</div>
+                </div>
+                <div class="settings-row-controls">
+                  <code id="presetsDirText" class="settings-path" title=""></code>
+                  <button id="presetsDirChooseBtn" class="btn btn-soft" type="button">选择</button>
+                  <button id="presetsDirClearBtn" class="btn btn-ghost" type="button">清除</button>
+                </div>
+              </div>
+              <div id="storageWarning" class="settings-warning hidden"></div>
+            </section>
+
+            <section class="settings-panel" data-panel="update" role="tabpanel" aria-labelledby="nav-update" id="panel-update" hidden>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <div class="settings-row-title">更新通道</div>
+                  <div class="settings-row-sub">当前运行通道与版本号。</div>
+                </div>
+                <div class="settings-row-controls">
+                  <span class="chip chip-accent" id="updateChannelChip">Beta 0.7.3</span>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <div class="settings-row-title">自动检查更新</div>
+                  <div class="settings-row-sub">启动后自动检查是否有新版本（网络不可用时静默跳过）。</div>
+                </div>
+                <div class="settings-row-controls">
+                  <label class="toggle-row compact">
+                    <input id="autoUpdateCheck" type="checkbox" />
+                    <span class="toggle-track"><span></span></span>
+                  </label>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <div class="settings-row-title">手动检查</div>
+                  <div class="settings-row-sub" id="updateStatusText">尚未检查。</div>
+                </div>
+                <div class="settings-row-controls">
+                  <button id="checkUpdateBtn" class="btn btn-soft" type="button">检查更新</button>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <div class="settings-row-title">旧版本回滚</div>
+                  <div class="settings-row-sub">从本机离线缓存启动旧版本。先下载旧版便携包并解压到回滚文件夹，回滚不需要联网。</div>
+                </div>
+                <div class="settings-row-controls">
+                  <button id="rollbackRefreshBtn" class="btn btn-ghost" type="button">刷新列表</button>
+                  <button id="rollbackOpenFolderBtn" class="btn btn-soft" type="button">打开回滚文件夹</button>
+                </div>
+              </div>
+              <div id="rollbackList" class="rollback-list" aria-live="polite"></div>
+              <div id="rollbackStatus" class="settings-row-sub rollback-status" role="status">正在读取旧版本…</div>
+            </section>
+
+            <section class="settings-panel" data-panel="about" role="tabpanel" aria-labelledby="nav-about" id="panel-about" hidden>
+              <div class="about-block">
+                <img class="brand-mark about-mark" src="icon.png" alt="" draggable="false" />
+                <div class="about-name">ADI Silhouette</div>
+                <div class="about-tagline">音频频谱可视化 · 透明视频导出</div>
+                <div class="about-chips">
+                  <span class="chip">正式版 0.1.0</span>
+                  <span class="chip chip-accent" id="aboutBetaChip">Beta 0.7.3</span>
+                </div>
+                <a id="githubLink" class="btn btn-soft about-link" href="#" type="button">
+                  <span class="btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg></span>
+                  GitHub 仓库
+                </a>
+                <div class="about-copyright">© 2026 ADI Silhouette</div>
+              </div>
+              <div class="settings-danger-zone" id="uninstallZone">
+                <div class="settings-danger-copy">
+                  <div class="settings-danger-title">卸载 ADI Silhouette</div>
+                  <div class="settings-danger-sub" id="uninstallHint">正在检测卸载程序…</div>
+                </div>
+                <button id="uninstallOpenBtn" class="btn btn-danger hidden" type="button">卸载 ADI Silhouette</button>
+              </div>
+            </section>
           </div>
         </div>
         <div class="modal-foot">
           <button id="settingsCloseBtnFoot" class="btn btn-ghost" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="rollbackModal" class="modal-backdrop modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="rollbackModalTitle" aria-describedby="rollbackModalImpact">
+      <div class="modal modal-small">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title" id="rollbackModalTitle">回滚到旧版本</div>
+            <div class="modal-sub" id="rollbackModalSub">将切换到所选版本。</div>
+          </div>
+          <button id="rollbackModalCloseBtn" class="icon-btn" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="uninstall-lead" id="rollbackModalImpact">不会下载任何文件；不会覆盖或删除你的预设、设置与导出记录，之后可重新安装新版本恢复。</p>
+          <label class="toggle-row compact rollback-suppress-row" for="rollbackModalSuppress">
+            <input id="rollbackModalSuppress" type="checkbox" checked />
+            <span class="toggle-track"><span></span></span>
+            <span>以后不再提醒我更新</span>
+          </label>
+          <div id="rollbackModalError" class="uninstall-error hidden" role="alert"></div>
+        </div>
+        <div class="modal-foot">
+          <button id="rollbackModalCancelBtn" class="btn btn-ghost" type="button">取消</button>
+          <button id="rollbackModalConfirmBtn" class="btn btn-primary" type="button">回滚到此版本</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="closeChoiceModal" class="modal-backdrop modal-top hidden" role="alertdialog" aria-modal="true" aria-labelledby="closeChoiceTitle" aria-describedby="closeChoiceBody">
+      <div class="modal modal-small">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title" id="closeChoiceTitle">关闭窗口时你希望怎么做？</div>
+          </div>
+          <button id="closeChoiceCloseBtn" class="icon-btn" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="uninstall-lead" id="closeChoiceBody">隐藏到系统托盘可在后台继续运行，随时双击托盘图标恢复；关闭软件将立即退出。</p>
+          <label class="toggle-row compact" for="closeChoiceRemember">
+            <input id="closeChoiceRemember" type="checkbox" checked />
+            <span class="toggle-track"><span></span></span>
+            <span>以后都按这次选择，不再询问</span>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button id="closeChoiceQuitBtn" class="btn btn-ghost" type="button">关闭软件</button>
+          <button id="closeChoiceHideBtn" class="btn btn-primary" type="button">隐藏到系统托盘</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="uninstallModal" class="modal-backdrop modal-top hidden" role="alertdialog" aria-modal="true" aria-labelledby="uninstallTitle" aria-describedby="uninstallLead">
+      <div class="modal modal-small">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title" id="uninstallTitle">卸载 ADI Silhouette</div>
+            <div class="modal-sub">此操作不可撤销，请确认要保留的内容</div>
+          </div>
+          <button id="uninstallCancelIcon" class="icon-btn" type="button" aria-label="取消并返回设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="uninstall-lead" id="uninstallLead">卸载将移除程序文件。请选择如何处理你的预设与个人数据：</p>
+          <div class="uninstall-options" role="radiogroup" aria-label="预设与个人数据的处理方式">
+            <label class="uninstall-option">
+              <input id="uninstallKeep" type="radio" name="uninstallDataMode" value="keep" checked />
+              <span class="uninstall-option-copy">
+                <span class="uninstall-option-title">保留预设与个人数据</span>
+                <span class="uninstall-option-sub">只移除程序。个人预设、偏好设置与导出记录保留在本机，重新安装后可继续使用。</span>
+              </span>
+            </label>
+            <label class="uninstall-option">
+              <input id="uninstallDelete" type="radio" name="uninstallDataMode" value="delete" />
+              <span class="uninstall-option-copy">
+                <span class="uninstall-option-title">一并删除预设与个人数据</span>
+                <span class="uninstall-option-sub">移除程序，并删除本机保存的个人预设、偏好设置与导出记录。此选项无法恢复。</span>
+              </span>
+            </label>
+          </div>
+          <div class="uninstall-note">点击“确认卸载”后将启动卸载程序，并会再显示一次卸载确认；再次确认后才会移除程序，ADI Silhouette 也会随之退出。</div>
+          <div id="uninstallError" class="uninstall-error hidden" role="alert"></div>
+        </div>
+        <div class="modal-foot">
+          <button id="uninstallCancelBtn" class="btn btn-ghost" type="button">取消</button>
+          <button id="uninstallConfirmBtn" class="btn btn-danger btn-danger-confirm" type="button">确认卸载</button>
         </div>
       </div>
     </div>

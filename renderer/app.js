@@ -1,5 +1,6 @@
-import { mapBars } from '../shared/spectrum.mjs';
+import { mapBars, computeAmpEnvelope, ampScaleForFrame } from '../shared/spectrum.mjs';
 import { computeLayout, drawSpectrum, drawWaveform } from '../shared/visualizer.mjs';
+import { computeDemoBars, DEMO_BAR_COUNT } from '../shared/demo.mjs';
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,6 +36,18 @@ const DEFAULT_PARAMS = {
   showBaseline: false,
   waveformWindow: 2.4,
   syncOffsetMs: 0,
+  ampEnabled: false,
+  ampSource: 'low',
+  ampLowCutoff: 160,
+  ampSensitivity: 1.2,
+  ampThreshold: 0.05,
+  ampAttackMs: 20,
+  ampReleaseMs: 300,
+  ampIntensity: 0.6,
+  ampScaleMin: 1,
+  ampScaleMax: 1.3,
+  ampAnchor: 'bottom',
+  ampScaleBaseline: false,
   colorMode: 'gradient',
   color1: '#A8D8EA',
   color2: '#F4C2D7',
@@ -50,12 +63,41 @@ const COLOR_PALETTES = [
   { name: '紫雾', colors: ['#D5C3E8', '#8C79B8'] },
   { name: '奶白', colors: ['#F4F6F8', '#B7C2CC'] },
   { name: '青橙', colors: ['#A8D8D0', '#D9A06B'] },
-  { name: 'B站粉', colors: ['#F7A8C0', '#FB7299'] },
+  { name: '樱粉', colors: ['#F7A8C0', '#FB7299'] },
   { name: '青柠', colors: ['#A8E6B8', '#07C160'] },
   { name: '暖沙', colors: ['#E8D5B7', '#B98C68'] }
 ];
 
-const THEMES = ['graphite', 'bili', 'wechat', 'amber', 'paper'];
+const THEMES = [
+  'graphite',
+  'bili',
+  'wechat',
+  'amber',
+  'paper',
+  'paper-blue',
+  'paper-sage',
+  'paper-slate',
+  'paper-lilac',
+  'abyss',
+  'cobalt',
+  'crimson'
+];
+
+// Appearance: an explicit saved theme (localStorage 'spectrum.theme') always
+// wins. Without one, 'auto' follows the OS appearance and maps dark to the
+// default dark palette (graphite) and light to the default light palette (paper).
+const THEME_STORAGE_KEY = 'spectrum.theme';
+const THEME_MODE_AUTO = 'auto';
+const AUTO_DARK_THEME = 'graphite';
+const AUTO_LIGHT_THEME = 'paper';
+const DARK_SYSTEM_QUERY = '(prefers-color-scheme: dark)';
+
+// Beta channel/version (independent of package.json "version" = 0.1.0, which
+// stays untouched for the stable release). The About panel and update checks
+// key off these.
+const BUILD_CHANNEL = 'beta';
+const BUILD_VERSION = '0.7.3';
+const GITHUB_REPO_URL = 'https://github.com/wb48105574/adi-silhouette';
 
 const BUILTIN_PRESETS = [
   {
@@ -152,42 +194,6 @@ const BUILTIN_PRESETS = [
     }
   },
   {
-    id: 'builtin-dynamic',
-    name: '动态 · 无上限（测试）',
-    builtin: true,
-    params: {
-      visualMode: 'spectrum',
-      shape: 'A',
-      colorMode: 'solid',
-      color1: '#ffffff',
-      color2: '#ff3d8b',
-      barCount: 96,
-      freqLow: 55,
-      freqHigh: 14000,
-      sensitivity: 1.15,
-      attackMs: 10,
-      releaseMs: 160,
-      barTransition: 0.55,
-      highFrequencyGain: 0.5,
-      layoutMode: 'expand',
-      slotWidthPx: 8,
-      widthScale: 0.4,
-      horizontalAlign: 'left',
-      horizontalMargin: 0.08,
-      barWidth: 0.28,
-      fixedBarWidth: true,
-      fixedBarWidthPx: 2.5,
-      cornerRadius: 1,
-      maxHeight: 1,
-      verticalPosition: 0.1,
-      minHeight: 0,
-      showBaseline: true,
-      baselineExtension: 0.12,
-      heightLimit: false,
-      opacity: 0.9
-    }
-  },
-  {
     id: 'builtin-waveform',
     name: '播放器 · 波形',
     builtin: true,
@@ -224,54 +230,12 @@ const BUILTIN_PRESETS = [
       syncOffsetMs: 0,
       opacity: 0.9
     }
-  },
-  {
-    id: 'builtin-reference-white',
-    name: '参考 · 白柱频谱',
-    builtin: true,
-    params: {
-      visualMode: 'spectrum',
-      shape: 'A',
-      colorMode: 'solid',
-      color1: '#ffffff',
-      color2: '#ff3d8b',
-      barCount: 84,
-      freqLow: 20,
-      freqHigh: 3800,
-      frequencyScale: 'linear',
-      sensitivity: 0.58,
-      attackMs: 5,
-      releaseMs: 110,
-      smoothing: 0.28,
-      barTransition: 0,
-      highFrequencyGain: 0,
-      responseTilt: -2.2,
-      responseGamma: 1.15,
-      responseGate: 0.02,
-      layoutMode: 'expand',
-      slotWidthPx: 16.5,
-      widthScale: 0.74,
-      horizontalAlign: 'left',
-      horizontalMargin: 0.23,
-      barWidth: 0.65,
-      fixedBarWidth: true,
-      fixedBarWidthPx: 9.5,
-      cornerRadius: 0.5,
-      maxHeight: 0.34,
-      verticalPosition: 0.12,
-      minHeight: 0,
-      showBaseline: true,
-      baselineExtension: 0,
-      heightLimit: true,
-      waveformWindow: 2.4,
-      syncOffsetMs: 0,
-      opacity: 1
-    }
   }
 ];
 
 const state = {
   params: { ...DEFAULT_PARAMS },
+  demoMode: 'ambient',
   audio: {
     name: '',
     path: '',
@@ -283,6 +247,7 @@ const state = {
   spectrogram: null,
   envelope: null,
   envelopeRate: 200,
+  ampEnv: null,
   analysis: {
     frameCount: 0,
     binCount: 512,
@@ -540,7 +505,9 @@ function debounceSaveState() {
 }
 
 function persistedState() {
-  return { ...state.params, __presetId: state.currentPresetId };
+  // Beta 7：ampScale 是每帧派生值（ampEnv+帧号决定），绝不持久化。
+  const { ampScale, ...persistParams } = state.params;
+  return { ...persistParams, __presetId: state.currentPresetId };
 }
 
 function showToast(message, type = 'info', duration = 3200) {
@@ -658,6 +625,7 @@ async function loadAudio({ name, path, data }) {
   state.bars = null;
   state.analysis.frameCount = 0;
   resetPreviewView();
+  setDemoMode('audio');
   $('exportBtn').disabled = true;
   showAnalysis('正在读取音频', 0);
   setStatus(`正在读取 ${name}`);
@@ -898,6 +866,18 @@ function deriveBars(immediate = false) {
     params
   );
   state.barCount = Math.max(1, Math.round(params.barCount));
+  // Beta 7 鼓点缩放：与 mapBars 同一 60fps 分析缓存层，参数变化时整体
+  // 重算一次（O(frames×512)），预览与导出只查表。
+  state.ampEnv =
+    params.ampEnabled === true
+      ? computeAmpEnvelope(
+          state.spectrogram,
+          state.analysis.frameCount,
+          state.analysis.binCount,
+          params,
+          state.analysis.fps || 60
+        )
+      : null;
   $('emptyState').classList.add('hidden');
 
   if (state.analysis.frameCount > 0) {
@@ -985,6 +965,16 @@ function drawPreview() {
   ctx.scale(totalScale, totalScale);
 
   const offset = (Number(state.params.syncOffsetMs) || 0) / 1000;
+  // Beta 7：每帧查表得到缩放倍率，写进 params 传给绘制层（O(1)，不进
+  // 持久化快照——ampScale 是派生值，由 ampEnv + 帧号决定）。amp 关闭时
+  // 显式清空，保证关闭态走 scale=1 的旧路径。drawDemo（无音频演示）不缩放。
+  const nowMs = $('audioEl').currentTime + offset;
+  if (state.params.ampEnabled === true && state.ampEnv) {
+    const fpsForAmp = state.analysis.fps || 60;
+    state.params.ampScale = ampScaleForFrame(state.ampEnv, nowMs * fpsForAmp, state.params);
+  } else {
+    state.params.ampScale = undefined;
+  }
   if (state.params.visualMode === 'waveform' && state.envelope) {
     drawWaveform(
       ctx,
@@ -1020,19 +1010,59 @@ function drawPreview() {
   ctx.restore();
 }
 
-function drawDemo() {
-  const bars = new Float32Array(64);
-  const t = (performance.now() - demoStart) / 1000;
-  const moving = (t * 14) % 64;
+let demoParamsCache = null;
+let ambientDemoParamsCache = null;
+let resetPopoverTrigger = null;
+let closeChoiceUnsub = null;
+let closeChoicePending = false;
 
-  for (let i = 0; i < bars.length; i++) {
-    const base = 0.16 + 0.1 * Math.sin(t * 1.7 + i * 0.37);
-    const ripple = 0.38 * Math.exp(-Math.pow((i - moving) / 8, 2));
-    const counter = 0.14 * Math.sin(t * 0.9 + i * 0.13);
-    bars[i] = clamp(base + ripple + counter, 0.05, 0.95);
+function getDemoParams() {
+  return getAmbientDemoParams();
+}
+
+function getAmbientDemoParams() {
+  if (!ambientDemoParamsCache) {
+    const ambient = BUILTIN_PRESETS.find((preset) => preset.id === 'builtin-ambient');
+    ambientDemoParamsCache = normalizeAmpParams({
+      ...DEFAULT_PARAMS,
+      ...(ambient ? ambient.params : {})
+    });
+    ambientDemoParamsCache.ampEnabled = false;
   }
+  return ambientDemoParamsCache;
+}
 
-  drawSpectrum(previewContext, ART_WIDTH, ART_HEIGHT, bars, 0, 64, state.params);
+function getPresetDemoParams() {
+  return { ...state.params, ampEnabled: false };
+}
+
+function setDemoMode(mode) {
+  const next = mode === 'preset' || mode === 'audio' ? mode : 'ambient';
+  state.demoMode = next;
+  const wrap = $('previewWrap');
+  if (wrap) wrap.dataset.demoMode = next;
+}
+
+function drawDemo() {
+  const t = (performance.now() - demoStart) / 1000;
+
+  // Beta 0.7.3: ambient mode is decoupled from the selected preset; preset mode
+  // follows the live params after an explicit user preset switch. Demo never
+  // enables amp scaling and never writes params/presets.
+  const presetMode = state.demoMode === 'preset';
+  const params = presetMode ? getPresetDemoParams() : getAmbientDemoParams();
+  const count = presetMode
+    ? Math.min(128, Math.max(8, Math.round(Number(params.barCount) || DEMO_BAR_COUNT)))
+    : DEMO_BAR_COUNT;
+  drawSpectrum(
+    previewContext,
+    ART_WIDTH,
+    ART_HEIGHT,
+    computeDemoBars(t, count),
+    0,
+    count,
+    params
+  );
 }
 
 function previewBox() {
@@ -1900,13 +1930,24 @@ const RANGE_CONFIG = {
   maxHeight: { key: 'maxHeight', decimals: 1, unit: '%', percent: true },
   verticalPosition: { key: 'verticalPosition', decimals: 0, unit: '%', percent: true },
   gradientAngle: { key: 'gradientAngle', decimals: 0, unit: '°' },
-  opacity: { key: 'opacity', decimals: 0, unit: '%', percent: true }
+  opacity: { key: 'opacity', decimals: 0, unit: '%', percent: true },
+  ampLowCutoff: { key: 'ampLowCutoff', decimals: 0, unit: 'Hz' },
+  ampSensitivity: { key: 'ampSensitivity', decimals: 2, unit: '×' },
+  ampThreshold: { key: 'ampThreshold', decimals: 0, unit: '%', percent: true },
+  ampAttackMs: { key: 'ampAttackMs', decimals: 0, unit: 'ms' },
+  ampReleaseMs: { key: 'ampReleaseMs', decimals: 0, unit: 'ms' },
+  ampIntensity: { key: 'ampIntensity', decimals: 0, unit: '%', percent: true },
+  ampScaleMin: { key: 'ampScaleMin', decimals: 2, unit: '×' },
+  ampScaleMax: { key: 'ampScaleMax', decimals: 2, unit: '×' }
 };
 
 function controlIsDisabled(key) {
   if (key === 'widthScale') return state.params.layoutMode === 'expand';
   if (key === 'slotWidthPx') return state.params.layoutMode !== 'expand';
   if (key === 'maxHeight') return state.params.heightLimit === false;
+  if (key.startsWith('amp') && key !== 'ampEnabled') {
+    return state.params.ampEnabled !== true;
+  }
   return false;
 }
 
@@ -2037,7 +2078,17 @@ function parameterNeedsDerive(key) {
     'highFrequencyGain',
     'responseTilt',
     'responseGamma',
-    'responseGate'
+    'responseGate',
+    'ampEnabled',
+    'ampSource',
+    'ampLowCutoff',
+    'ampSensitivity',
+    'ampThreshold',
+    'ampAttackMs',
+    'ampReleaseMs',
+    'ampIntensity',
+    'ampScaleMin',
+    'ampScaleMax'
   ].includes(key);
 }
 
@@ -2059,6 +2110,13 @@ function applyNumericControlValue(key, displayValue) {
   }
   if (key === 'freqHigh' && value <= state.params.freqLow) {
     value = normalizeRangeValue(key, state.params.freqLow + 100);
+  }
+  // Beta 7 鼓点缩放：scaleMin 不允许越过 scaleMax（留 0.05 余量），反之亦然。
+  if (key === 'ampScaleMin' && value > state.params.ampScaleMax) {
+    value = normalizeRangeValue(key, state.params.ampScaleMax - 0.05);
+  }
+  if (key === 'ampScaleMax' && value < state.params.ampScaleMin) {
+    value = normalizeRangeValue(key, state.params.ampScaleMin + 0.05);
   }
 
   if (key === 'barWidth' && state.params.fixedBarWidth) {
@@ -2308,6 +2366,23 @@ function applyParamsToUI() {
   $('color2Hex').disabled = solid;
   $('gradientAngleControl').classList.toggle('hidden', solid);
 
+  // Beta 7 鼓点缩放：启用开关、低频/全频段与锚点分段选中态。
+  $('ampEnabled').checked = state.params.ampEnabled === true;
+  syncPressed('#ampSourceControl [data-amp-source]', 'ampSource', state.params.ampSource);
+  syncPressed('#ampAnchorControl [data-amp-anchor]', 'ampAnchor', state.params.ampAnchor);
+  syncPressed(
+    '#ampBaselineControl [data-amp-baseline]',
+    'ampBaseline',
+    state.params.ampScaleBaseline === true ? 'true' : 'false'
+  );
+  document.querySelectorAll('.amp-dependent').forEach((el) => {
+    const disabled = state.params.ampEnabled !== true;
+    el.classList.toggle('is-disabled', disabled);
+    el.querySelectorAll('input, button').forEach((input) => {
+      input.disabled = disabled;
+    });
+  });
+
   updateShapeUI();
   restoreScrollMemory(scrollMemory);
 }
@@ -2332,6 +2407,93 @@ function updateShapeUI() {
   updateControlLabel('verticalPosition');
 }
 
+function openResetPopover(sourceButton) {
+  const popover = $('resetPopover');
+  if (!popover || !sourceButton) return;
+  if (popover.classList.contains('is-open') && resetPopoverTrigger === sourceButton) {
+    return;
+  }
+  closeResetPopover();
+  resetPopoverTrigger = sourceButton;
+  popover.dataset.resetSource = sourceButton.id === 'panelResetBtn' ? 'panel' : 'sidebar';
+  // Positioning is handled by CSS anchor positioning via data-reset-source.
+  openModalElement(popover);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const confirmBtn = $('resetConfirmBtn');
+      if (confirmBtn && !popover.classList.contains('hidden')) {
+        confirmBtn.focus({ preventScroll: true });
+      }
+    });
+  });
+}
+
+function closeResetPopover(options = {}) {
+  const popover = $('resetPopover');
+  if (!popover || popover.classList.contains('hidden')) return;
+  if (!options.restoreFocus) {
+    modalReturnFocus.delete(popover);
+  }
+  closeModalElement(popover);
+  resetPopoverTrigger = null;
+  setTimeout(() => {
+    if (popover.classList.contains('hidden')) popover.dataset.resetSource = '';
+  }, 240);
+}
+
+function positionResetPopover(sourceButton) {
+  // No-op: CSS anchor positioning handles placement.
+}
+
+function showCloseChoiceModal() {
+  if (closeChoicePending) return;
+  closeChoicePending = true;
+  const remember = $('closeChoiceRemember');
+  if (remember) remember.checked = true;
+  openModalElement($('closeChoiceModal'));
+  requestAnimationFrame(() => {
+    const hideBtn = $('closeChoiceHideBtn');
+    if (hideBtn) hideBtn.focus({ preventScroll: true });
+  });
+}
+
+function hideCloseChoiceModal() {
+  closeChoicePending = false;
+  closeModalElement($('closeChoiceModal'));
+}
+
+async function resolveCloseChoice(action) {
+  const modal = $('closeChoiceModal');
+  const remember = $('closeChoiceRemember') ? $('closeChoiceRemember').checked === true : false;
+  if (modal && modal.classList.contains('hidden') && action !== 'cancel') {
+    return;
+  }
+  hideCloseChoiceModal();
+  try {
+    if (window.api && typeof window.api.resolveCloseChoice === 'function') {
+      await window.api.resolveCloseChoice({ action, remember });
+    }
+  } catch (error) {
+    // Main process owns the final close decision.
+  }
+}
+
+function bindCloseRequestedHandler() {
+  if (closeChoiceUnsub || !window.api || typeof window.api.onCloseRequested !== 'function') return;
+  closeChoiceUnsub = window.api.onCloseRequested(() => {
+    showCloseChoiceModal();
+  });
+}
+
+function confirmResetPopover() {
+  const trigger = resetPopoverTrigger;
+  closeResetPopover({ restoreFocus: false });
+  resetParams();
+  if (trigger && typeof trigger.focus === 'function') {
+    trigger.focus({ preventScroll: true });
+  }
+}
+
 function onRangeInput(event) {
   const key = event.target.id;
   const config = RANGE_CONFIG[key];
@@ -2353,6 +2515,15 @@ function onRangeInput(event) {
   }
   if (key === 'freqHigh' && value <= state.params.freqLow) {
     value = state.params.freqLow + 100;
+    if (event.target) event.target.value = String(value);
+  }
+  // Beta 7 鼓点缩放：滑杆侧的 scaleMin/scaleMax 交叉约束（与数值输入一致）。
+  if (key === 'ampScaleMin' && value > state.params.ampScaleMax) {
+    value = state.params.ampScaleMax - 0.05;
+    if (event.target) event.target.value = String(value);
+  }
+  if (key === 'ampScaleMax' && value < state.params.ampScaleMin) {
+    value = state.params.ampScaleMin + 0.05;
     if (event.target) event.target.value = String(value);
   }
 
@@ -2442,42 +2613,669 @@ function applyPalette(palette, button) {
     chip.classList.toggle('is-active', chip === button);
   });
   debounceSaveState();
-  showToast(`已应用“${palette.name}”日推配色。`, 'success', 1800);
+  showToast(`已应用推荐配色“${palette.name}”。`, 'success', 1800);
 }
 
-function setTheme(theme) {
-  const next = THEMES.includes(theme) ? theme : 'graphite';
+const systemDarkQuery = window.matchMedia(DARK_SYSTEM_QUERY);
+let savedThemeChoice = null; // last explicit user choice, null while following the system
+
+function themeMode() {
+  return savedThemeChoice ? 'manual' : THEME_MODE_AUTO;
+}
+
+function systemPreferredTheme() {
+  return systemDarkQuery.matches ? AUTO_DARK_THEME : AUTO_LIGHT_THEME;
+}
+
+function isThemeSwitchingInstant() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function applyTheme(theme, transition) {
+  const next = THEMES.includes(theme) ? theme : AUTO_DARK_THEME;
+  const root = document.documentElement;
+  root.dataset.themeMode = themeMode();
   // M6: mount the whole-page color cross-fade for one --duration-slow
   // window, then remove it so regular per-component transitions resume.
-  const previous = document.documentElement.dataset.theme;
-  if (previous && previous !== next && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const root = document.documentElement;
-    root.classList.remove('theme-switching');
+  // The first paint, reduced-motion users and system auto switches get no fade.
+  const previous = root.dataset.theme;
+  root.classList.remove('theme-switching');
+  if (transition === 'manual' && previous && previous !== next && !isThemeSwitchingInstant()) {
     void root.offsetWidth;
     root.classList.add('theme-switching');
     clearTimeout(state.themeSwitchTimer);
     state.themeSwitchTimer = setTimeout(() => root.classList.remove('theme-switching'), 260);
   }
-  document.documentElement.dataset.theme = next;
-  try {
-    localStorage.setItem('spectrum.theme', next);
-  } catch (error) {
-    // Local storage is optional.
-  }
+  root.dataset.theme = next;
   document.querySelectorAll('#themeGrid [data-theme]').forEach((button) => {
     const active = button.dataset.theme === next;
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
+  syncThemeModeUI();
+}
+
+function syncThemeModeUI() {
+  const following = themeMode() === THEME_MODE_AUTO;
+  const toggle = $('followSystemTheme');
+  if (toggle) toggle.checked = following;
+  const status = $('themeModeStatus');
+  if (status) {
+    const activeName = systemDarkQuery.matches ? '默认深色 · 石板蓝灰' : '默认浅色 · 冷白蓝灰';
+    status.textContent = following
+      ? `正在跟随系统外观：当前为「${activeName}」。`
+      : '已手动选择主题。打开此开关可改为跟随系统外观。';
+  }
+}
+
+function chooseTheme(theme) {
+  if (!THEMES.includes(theme)) return;
+  savedThemeChoice = theme;
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch (error) {
+    // Local storage is optional.
+  }
+  applyTheme(theme, 'manual');
+}
+
+function setFollowSystem(enabled) {
+  if (enabled) {
+    savedThemeChoice = null;
+    try {
+      localStorage.removeItem(THEME_STORAGE_KEY);
+    } catch (error) {
+      // Local storage is optional.
+    }
+    applyTheme(systemPreferredTheme(), 'manual');
+  } else {
+    // Leaving auto pins the palette that is on screen right now as the choice.
+    chooseTheme(document.documentElement.dataset.theme || AUTO_DARK_THEME);
+  }
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem(THEME_STORAGE_KEY);
+  } catch (error) {
+    // Local storage is optional.
+  }
+  savedThemeChoice = THEMES.includes(saved) ? saved : null;
+  // The very first palette goes in without a cross-fade.
+  applyTheme(savedThemeChoice || systemPreferredTheme(), 'boot');
+  const onSystemChange = () => {
+    if (!savedThemeChoice) applyTheme(systemPreferredTheme(), 'auto');
+    else syncThemeModeUI();
+  };
+  if (typeof systemDarkQuery.addEventListener === 'function') {
+    systemDarkQuery.addEventListener('change', onSystemChange);
+  } else if (typeof systemDarkQuery.addListener === 'function') {
+    systemDarkQuery.addListener(onSystemChange);
+  }
 }
 
 function openSettings() {
-  setTheme(document.documentElement.dataset.theme || 'graphite');
+  syncThemeModeUI();
+  activateSettingsPanel('appearance');
+  refreshSettingsUI();
   openModalElement($('settingsModal'));
 }
 
 function closeSettings() {
   closeModalElement($('settingsModal'));
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings panels & persistence (Beta 7)                              */
+/* ------------------------------------------------------------------ */
+
+// In-memory mirror of the persisted settings (source of truth is main process).
+const settingsState = {
+  defaultExportDir: '',
+  presetsDir: '',
+  autoUpdateCheck: true,
+  suppressUpdatePrompts: false,
+  systemVideosDir: '',
+  systemUserDataDir: '',
+  effectivePresetsDir: ''
+};
+
+let currentAppInfo = null;
+const rollbackState = { versions: [], loaded: false, busy: false };
+
+function activateSettingsPanel(panel) {
+  const name = ['appearance', 'storage', 'update', 'about'].includes(panel) ? panel : 'appearance';
+  document.querySelectorAll('.settings-nav-item').forEach((button) => {
+    const active = button.dataset.panel === name;
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+    button.classList.toggle('is-active', active);
+  });
+  document.querySelectorAll('.settings-panel').forEach((section) => {
+    const active = section.dataset.panel === name;
+    section.classList.remove('is-entering');
+    section.hidden = !active;
+    section.classList.toggle('is-active', active);
+    if (active) {
+      // Force reflow so repeated tab switches restart the enter animation.
+      void section.offsetWidth;
+      section.classList.add('is-entering');
+    }
+  });
+}
+
+function formatPathLabel(dir, fallback) {
+  const value = dir || fallback || '';
+  return value || '系统默认';
+}
+
+async function refreshSettingsUI() {
+  try {
+    const settings = await window.api.getSettings();
+    settingsState.defaultExportDir = settings.defaultExportDir || '';
+    settingsState.presetsDir = settings.presetsDir || '';
+    settingsState.autoUpdateCheck = settings.autoUpdateCheck !== false;
+    settingsState.suppressUpdatePrompts = settings.suppressUpdatePrompts === true;
+    settingsState.systemVideosDir = settings.systemVideosDir || '';
+    settingsState.systemUserDataDir = settings.systemUserDataDir || '';
+    settingsState.effectivePresetsDir = settings.effectivePresetsDir || '';
+  } catch (error) {
+    // Non-essential; keep last known values.
+  }
+  const exportDir = $('exportDirText');
+  exportDir.textContent = formatPathLabel(settingsState.defaultExportDir, settingsState.systemVideosDir);
+  exportDir.title = settingsState.defaultExportDir || settingsState.systemVideosDir || '';
+  const presetsDir = $('presetsDirText');
+  presetsDir.textContent = formatPathLabel(settingsState.presetsDir, settingsState.systemUserDataDir);
+  presetsDir.title = settingsState.presetsDir || settingsState.systemUserDataDir || '';
+  $('autoUpdateCheck').checked = settingsState.autoUpdateCheck;
+  hideStorageWarning();
+  refreshRollbacks();
+}
+
+function showStorageWarning(message) {
+  const warning = $('storageWarning');
+  if (!message) {
+    warning.classList.add('hidden');
+    warning.textContent = '';
+    return;
+  }
+  warning.textContent = message;
+  warning.classList.remove('hidden');
+}
+
+function hideStorageWarning() {
+  showStorageWarning('');
+}
+
+function rollbackEntryIsCurrent(entry) {
+  if (!entry) return false;
+  if (entry.version === BUILD_VERSION) return true;
+  // A beta build has its own build version (0.7.2) while package.json stays
+  // at the stable release number (0.1.0). Only a non-beta build should treat
+  // that stable package version as the currently running version.
+  return BUILD_CHANNEL !== 'beta'
+    && Boolean(currentAppInfo && entry.version === currentAppInfo.version);
+}
+
+function renderRollbacks() {
+  const list = $('rollbackList');
+  list.textContent = '';
+  if (!rollbackState.versions.length) {
+    const empty = document.createElement('div');
+    empty.className = 'rollback-empty';
+    empty.textContent =
+      '暂无可回滚的旧版本。把旧版便携包解压到回滚文件夹后，点「刷新列表」即可看到。';
+    list.appendChild(empty);
+    return;
+  }
+  for (const entry of rollbackState.versions) {
+    const row = document.createElement('div');
+    row.className = 'rollback-item';
+    const info = document.createElement('div');
+    info.className = 'rollback-info';
+    const title = document.createElement('div');
+    title.className = 'rollback-title';
+    title.textContent = entry.label || entry.version;
+    if (rollbackEntryIsCurrent(entry)) {
+      const current = document.createElement('span');
+      current.className = 'rollback-current';
+      current.textContent = '当前版本';
+      title.appendChild(current);
+    }
+    const sub = document.createElement('div');
+    sub.className = 'rollback-sub';
+    sub.textContent = `版本 ${entry.version} · 关闭当前版本并从本机启动这一版`;
+    info.append(title, sub);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'btn btn-soft rollback-action';
+    action.dataset.rollbackVersion = entry.version;
+    action.textContent = rollbackEntryIsCurrent(entry) ? '使用中' : '回滚到此版本';
+    action.disabled = rollbackEntryIsCurrent(entry) || rollbackState.busy;
+    action.addEventListener('click', () => startRollback(entry, action));
+    row.append(info, action);
+    list.appendChild(row);
+  }
+}
+
+async function refreshRollbacks() {
+  const status = $('rollbackStatus');
+  if (!status) return;
+  if (!window.api || typeof window.api.listRollbacks !== 'function') {
+    rollbackState.versions = [];
+    rollbackState.loaded = true;
+    renderRollbacks();
+    status.textContent = '当前版本不支持回滚到旧版本。';
+    return;
+  }
+  status.textContent = '正在读取旧版本…';
+  try {
+    const result = await window.api.listRollbacks();
+    rollbackState.versions = (result && result.versions) || [];
+    rollbackState.loaded = true;
+    renderRollbacks();
+    status.textContent = rollbackState.versions.length
+      ? `找到 ${rollbackState.versions.length} 个可回滚的本机旧版本。`
+      : '未发现可回滚的旧版本。';
+  } catch (error) {
+    rollbackState.versions = [];
+    rollbackState.loaded = true;
+    renderRollbacks();
+    status.textContent = '暂时无法读取旧版本：' + (error?.message || error || '未知错误');
+  }
+}
+
+async function startRollback(entry, button) {
+  if (rollbackState.busy || rollbackEntryIsCurrent(entry)) return;
+  if (!window.api || typeof window.api.startRollback !== 'function') {
+    $('rollbackStatus').textContent = '当前版本不支持回滚到旧版本。';
+    return;
+  }
+  openRollbackModal(entry);
+}
+
+function showRollbackModalError(message) {
+  const box = $('rollbackModalError');
+  if (!box) return;
+  if (!message) {
+    box.textContent = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.textContent = message;
+  box.classList.remove('hidden');
+}
+
+function openRollbackModal(entry) {
+  const modal = $('rollbackModal');
+  modal.dataset.rollbackVersion = entry.version;
+  $('rollbackModalSub').textContent = `回滚到 ${entry.label || `版本 ${entry.version}`}`;
+  const suppress = $('rollbackModalSuppress');
+  suppress.checked = true;
+  showRollbackModalError('');
+  const confirmBtn = $('rollbackModalConfirmBtn');
+  confirmBtn.disabled = false;
+  confirmBtn.textContent = '回滚到此版本';
+  openModalElement(modal);
+}
+
+function closeRollbackModal(force = false) {
+  if (rollbackState.busy && !force) return;
+  const modal = $('rollbackModal');
+  modal.dataset.rollbackVersion = '';
+  showRollbackModalError('');
+  closeModalElement(modal);
+}
+
+async function confirmRollbackFromModal() {
+  if (rollbackState.busy) return;
+  const modal = $('rollbackModal');
+  const version = modal.dataset.rollbackVersion || '';
+  if (!version) {
+    closeRollbackModal();
+    return;
+  }
+  if (!window.api || typeof window.api.startRollback !== 'function') {
+    showRollbackModalError('当前版本不支持回滚到旧版本。');
+    return;
+  }
+  const suppressUpdatePrompts = $('rollbackModalSuppress').checked === true;
+  rollbackState.busy = true;
+  const confirmBtn = $('rollbackModalConfirmBtn');
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = '正在切换…';
+  showRollbackModalError('');
+  $('rollbackStatus').textContent = `正在启动版本 ${version}…`;
+  try {
+    const result = await window.api.startRollback({ version, suppressUpdatePrompts });
+    if (!result || !result.ok) {
+      rollbackState.busy = false;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '回滚到此版本';
+      const message = (result && result.error) || '回滚启动失败，请稍后重试。';
+      closeRollbackModal(true);
+      $('rollbackStatus').textContent = message;
+      return;
+    }
+    settingsState.suppressUpdatePrompts = result.suppressUpdatePrompts === true ? true : suppressUpdatePrompts;
+    const label = result.label || `版本 ${version}`;
+    $('rollbackStatus').textContent = `已启动 ${label}，当前窗口即将退出。`;
+    showToast(`已启动 ${label}，当前窗口即将退出。`, 'success', 3200);
+    closeRollbackModal(true);
+    refreshRollbacks();
+  } catch (error) {
+    rollbackState.busy = false;
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = '回滚到此版本';
+    const message = '回滚启动失败：' + (error?.message || error || '未知错误');
+    closeRollbackModal(true);
+    $('rollbackStatus').textContent = message;
+  }
+}
+
+async function openRollbackFolder() {
+  try {
+    const result = await window.api.openRollbackFolder();
+    $('rollbackStatus').textContent = result && result.ok
+      ? '已打开回滚文件夹。把旧版便携包解压到这里后，点「刷新列表」。'
+      : (result && result.error) || '无法打开回滚文件夹。';
+  } catch (error) {
+    $('rollbackStatus').textContent =
+      '无法打开回滚文件夹：' + (error?.message || error || '未知错误');
+  }
+}
+
+async function chooseAndSetExportDir() {
+  const result = await window.api.chooseSettingsDirectory();
+  if (!result || result.canceled) return;
+  if (!result.ok) {
+    showStorageWarning(result.error || '无法使用该路径。');
+    return;
+  }
+  const set = await window.api.setExportDir(result.path);
+  if (!set.ok) {
+    showStorageWarning(set.error || '无法保存该位置。');
+    return;
+  }
+  settingsState.defaultExportDir = set.defaultExportDir || '';
+  refreshSettingsUI();
+  showToast('已更新默认导出位置。', 'success', 2200);
+}
+
+async function clearExportDir() {
+  const set = await window.api.setExportDir('');
+  if (set.ok) {
+    settingsState.defaultExportDir = '';
+    refreshSettingsUI();
+    showToast('默认导出位置已恢复为系统默认。', 'success', 2200);
+  }
+}
+
+async function chooseAndSetPresetsDir() {
+  const result = await window.api.chooseSettingsDirectory();
+  if (!result || result.canceled) return;
+  if (!result.ok) {
+    showStorageWarning(result.error || '无法使用该路径。');
+    return;
+  }
+  const set = await window.api.setPresetsDir(result.path);
+  if (!set.ok) {
+    showStorageWarning(set.error || '无法更改预设保存位置。');
+    return;
+  }
+  settingsState.presetsDir = set.presetsDir || '';
+  refreshSettingsUI();
+  showToast('预设保存位置已更改，现有预设已迁移。', 'success', 2600);
+}
+
+async function clearPresetsDir() {
+  const set = await window.api.setPresetsDir('');
+  if (set.ok) {
+    settingsState.presetsDir = '';
+    refreshSettingsUI();
+    showToast('预设保存位置已恢复为默认。', 'success', 2200);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Beta 0.7.1: uninstall entry (About panel)                           */
+/* ------------------------------------------------------------------ */
+
+// The uninstaller itself lives in the installer build (t2). The renderer only
+// reads installMode from appInfo(), asks for confirmation and calls
+// window.api.uninstallApp({ keepUserData }). It never deletes files itself.
+const uninstallState = { available: false, busy: false };
+
+function refreshUninstallEntry(info) {
+  const hint = $('uninstallHint');
+  const button = $('uninstallOpenBtn');
+  if (!hint || !button) return;
+  const hasApi = typeof window.api?.uninstallApp === 'function';
+  const mode = info?.installMode;
+  const hasUninstaller = info?.hasUninstaller === true;
+  if (hasUninstaller && hasApi) {
+    uninstallState.available = true;
+    hint.textContent = mode === 'installed'
+      ? '仅移除 ADI Silhouette 程序，是否保留个人数据由你在下一步选择。'
+      : '当前为免安装版。卸载会移除程序所在文件夹；确认后会再次询问，个人数据可选择保留。';
+    button.classList.remove('hidden');
+    button.disabled = false;
+    return;
+  }
+  uninstallState.available = false;
+  button.disabled = true;
+  button.classList.add('hidden');
+  if (mode === 'portable') {
+    hint.textContent = '当前为免安装版，未找到卸载程序。直接删除程序文件夹即可，个人数据可按需保留。';
+  } else if (!hasApi) {
+    hint.textContent = '当前版本未提供卸载接口。免安装版请直接删除程序文件夹；安装版可通过 Windows“设置 → 应用”卸载。';
+  } else {
+    hint.textContent = '未检测到可用的卸载程序。请通过 Windows“设置 → 应用”卸载，或直接删除程序文件夹。';
+  }
+}
+
+function showUninstallError(message) {
+  const box = $('uninstallError');
+  if (!box) return;
+  if (!message) {
+    box.classList.add('hidden');
+    box.textContent = '';
+    return;
+  }
+  box.textContent = message;
+  box.classList.remove('hidden');
+}
+
+function openUninstallDialog() {
+  if (!uninstallState.available) {
+    showToast('当前环境未检测到可用的卸载程序。', 'info', 3200);
+    return;
+  }
+  $('uninstallKeep').checked = true;
+  $('uninstallDelete').checked = false;
+  showUninstallError('');
+  const confirmBtn = $('uninstallConfirmBtn');
+  confirmBtn.disabled = false;
+  confirmBtn.textContent = '确认卸载';
+  openModalElement($('uninstallModal'));
+}
+
+function closeUninstallDialog() {
+  if (uninstallState.busy) return;
+  closeModalElement($('uninstallModal'));
+  showUninstallError('');
+}
+
+async function confirmUninstall() {
+  if (uninstallState.busy) return;
+  showUninstallError('');
+  const api = window.api;
+  if (typeof api?.uninstallApp !== 'function') {
+    showUninstallError('当前版本未提供卸载接口，无法在应用内启动卸载。请通过 Windows“设置 → 应用”卸载，或直接删除程序文件夹。');
+    return;
+  }
+  const keepUserData = !$('uninstallDelete').checked;
+  const confirmBtn = $('uninstallConfirmBtn');
+  uninstallState.busy = true;
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = '正在启动卸载程序…';
+  try {
+    const result = await api.uninstallApp({ keepUserData });
+    const started = result && (result.started === true || result.ok === true);
+    if (result && result.cancelled === true) {
+      // The user dismissed an OS prompt / chose not to continue: nothing changed.
+      uninstallState.busy = false;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '确认卸载';
+      return;
+    }
+    if (!started) {
+      uninstallState.busy = false;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '确认卸载';
+      showUninstallError(
+        `${result?.error || '无法启动卸载程序，请稍后重试。'} 也可以关闭应用后，通过系统“设置 → 应用”卸载。`
+      );
+      return;
+    }
+    // The main process quits the app once the uninstaller starts. Release the
+    // busy lock anyway so cancel / Esc stay usable if the exit is delayed.
+    uninstallState.busy = false;
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = '卸载程序已启动';
+    showToast('卸载程序已启动，ADI Silhouette 即将退出。', 'success', 3600);
+  } catch (error) {
+    uninstallState.busy = false;
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = '确认卸载';
+    const detail = error && error.message ? error.message : '接口不可用';
+    showUninstallError(
+      `无法启动卸载程序（${detail}）。请重试，或通过 Windows“设置 → 应用”手动卸载。`
+    );
+  }
+}
+
+// Update-check status machine (Beta 7). Non-blocking: no dialog while checking;
+// only a gentle non-modal prompt when a newer release is found.
+async function checkForUpdatesNow(silent) {
+  const status = $('updateStatusText');
+  const button = $('checkUpdateBtn');
+  status.textContent = '正在检查更新…';
+  button.disabled = true;
+  try {
+    // Beta 0.7.3: manual check merges beta/stable candidates and reports the
+    // higher published version. Startup auto-check keeps the current channel.
+    const api = window.api;
+    let result;
+    if (!silent && typeof api.checkUpdate === 'function') {
+      const [beta, stable] = await Promise.all([
+        api.checkUpdate('beta', BUILD_VERSION),
+        api.checkUpdate('stable', undefined)
+      ]);
+      result = pickBestUpdateResult([beta, stable]);
+    } else {
+      const currentVersion = BUILD_CHANNEL === 'beta' ? BUILD_VERSION : undefined;
+      result = await api.checkUpdate(BUILD_CHANNEL, currentVersion);
+    }
+    if (!result.ok || result.offline) {
+      status.textContent = '当前无法检查更新，请稍后再试。';
+      return;
+    }
+    if (result.upToDate || !result.found) {
+      status.textContent = result.message || '已是最新发布版本。';
+      return;
+    }
+    const latest = result.latestVersion || '';
+    status.textContent = latest ? `发现新版本 ${latest}。` : (result.message || '发现新版本。');
+    if (!silent) {
+      promptUpdate({ ...result, latestVersion: latest, message: status.textContent });
+    }
+  } catch (error) {
+    status.textContent = '检查更新失败，稍后重试。';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function normalizeVersionParts(value) {
+  const text = String(value || '').trim().replace(/^v/i, '');
+  const match = text.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split('.') : []
+  };
+}
+
+function compareVersionStrings(a, b) {
+  const pa = normalizeVersionParts(a);
+  const pb = normalizeVersionParts(b);
+  if (!pa || !pb) return String(a || '').localeCompare(String(b || ''));
+  for (const key of ['major', 'minor', 'patch']) {
+    if (pa[key] !== pb[key]) return pa[key] > pb[key] ? 1 : -1;
+  }
+  const aPre = pa.prerelease;
+  const bPre = pb.prerelease;
+  if (aPre.length === 0 && bPre.length === 0) return 0;
+  if (aPre.length === 0) return 1;
+  if (bPre.length === 0) return -1;
+  const len = Math.max(aPre.length, bPre.length);
+  for (let i = 0; i < len; i++) {
+    const ai = aPre[i];
+    const bi = bPre[i];
+    if (ai == null) return -1;
+    if (bi == null) return 1;
+    const an = /^\d+$/.test(ai) ? Number(ai) : null;
+    const bn = /^\d+$/.test(bi) ? Number(bi) : null;
+    if (an !== null && bn !== null) {
+      if (an !== bn) return an > bn ? 1 : -1;
+      continue;
+    }
+    if (an !== null) return -1;
+    if (bn !== null) return 1;
+    if (ai !== bi) return ai > bi ? 1 : -1;
+  }
+  return 0;
+}
+
+function pickBestUpdateResult(results) {
+  const list = (results || []).filter(Boolean);
+  // `found` means a published release exists, not that it is newer than the
+  // running build. Stable checks use the package version, so an up-to-date
+  // 0.1.0 release is returned with found=true *and* upToDate=true. Only
+  // actually-newer candidates may win a manual check; otherwise a Beta 0.7.3
+  // build would wrongly report "发现新版本 0.1.0".
+  const found = list.filter(
+    (item) => item.ok && !item.offline && item.found && !item.upToDate && item.latestVersion
+  );
+  if (found.length > 0) {
+    found.sort((a, b) => compareVersionStrings(b.latestVersion, a.latestVersion));
+    const best = found[0];
+    return { ...best, message: `发现新版本 ${best.latestVersion}。` };
+  }
+  const ok = list.find((item) => item.ok && !item.offline);
+  if (ok) {
+    return { ...ok, found: false, upToDate: true, message: '已是最新发布版本。' };
+  }
+  const offline = list.find((item) => item.offline || item.ok === false);
+  return offline || { ok: false, offline: true, message: '当前无法检查更新，请稍后再试。' };
+}
+
+function promptUpdate(result) {
+  const latest = result.latestVersion || '新版本';
+  const url = result.htmlUrl || GITHUB_REPO_URL + '/releases';
+  const message = `发现新版本 ${latest}（当前 ${BUILD_VERSION}）。是否前往下载？`;
+  const goDownload = window.confirm(message);
+  if (goDownload) {
+    window.api.openExternal(url);
+  }
+}
+
+async function openGithub() {
+  await window.api.openExternal(GITHUB_REPO_URL);
 }
 
 function setAlign(align) {
@@ -2520,13 +3318,49 @@ function onColorInput(key, value) {
 }
 
 function resetParams() {
-  state.params = { ...DEFAULT_PARAMS };
+  state.params = normalizeAmpParams({ ...DEFAULT_PARAMS });
   state.currentPresetId = 'builtin-ambient';
+  if (!state.audio.buffer) {
+    setDemoMode('ambient');
+  }
   applyParamsToUI();
   $('presetSelect').value = 'builtin-ambient';
   deriveBars(true);
   debounceSaveState();
   showToast('已恢复默认参数。', 'success', 2200);
+}
+
+/* ------------------------------------------------------------------ */
+/* Beta 7 鼓点缩放参数规整（merge 后兜底，防止旧数据/手改 JSON 破坏约束） */
+/* ------------------------------------------------------------------ */
+
+const clampNumber = (value, min, max, fallback) => {
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : fallback;
+};
+
+function normalizeAmpParams(params) {
+  params.ampEnabled = params.ampEnabled === true;
+  params.ampSource = params.ampSource === 'full' ? 'full' : 'low';
+  params.ampLowCutoff = clampNumber(params.ampLowCutoff, 40, 400, 160);
+  params.ampSensitivity = clampNumber(params.ampSensitivity, 0.1, 5, 1.2);
+  params.ampThreshold = clampNumber(params.ampThreshold, 0, 0.6, 0.05);
+  params.ampAttackMs = clampNumber(params.ampAttackMs, 1, 200, 20);
+  params.ampReleaseMs = clampNumber(params.ampReleaseMs, 20, 1500, 300);
+  params.ampIntensity = clampNumber(params.ampIntensity, 0, 1, 0.6);
+  let scaleMin = clampNumber(params.ampScaleMin, 0.3, 2, 1);
+  let scaleMax = clampNumber(params.ampScaleMax, 0.3, 2, 1.3);
+  if (scaleMin > scaleMax) {
+    const swapped = Math.min(scaleMin, scaleMax);
+    scaleMax = Math.max(scaleMin, scaleMax);
+    scaleMin = swapped;
+  }
+  params.ampScaleMin = scaleMin;
+  params.ampScaleMax = scaleMax;
+  params.ampAnchor = params.ampAnchor === 'center' ? 'center' : 'bottom';
+  params.ampScaleBaseline = params.ampScaleBaseline === true;
+  delete params.ampScale;
+  return params;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2551,13 +3385,23 @@ function populatePresetSelect() {
   } else {
     select.value = allPresets()[0] ? allPresets()[0].id : '';
   }
+  updateRenameButtonState();
+}
+
+function updateRenameButtonState() {
+  const preset = allPresets().find((item) => item.id === state.currentPresetId);
+  const renameable = preset && !preset.builtin;
+  $('renamePresetBtn').disabled = !renameable;
 }
 
 function applyPreset(presetId) {
   const preset = allPresets().find((item) => item.id === presetId);
   if (!preset) return;
-  state.params = { ...DEFAULT_PARAMS, ...preset.params };
+  state.params = normalizeAmpParams({ ...DEFAULT_PARAMS, ...preset.params });
   state.currentPresetId = preset.id;
+  if (!state.audio.buffer) {
+    setDemoMode('preset');
+  }
   applyParamsToUI();
   deriveBars(true);
   debounceSaveState();
@@ -2567,24 +3411,27 @@ function applyPreset(presetId) {
 async function loadPresetsFromDisk() {
   try {
     const data = await window.api.loadPresets();
-    state.userPresets = Array.isArray(data.userPresets) ? data.userPresets : [];
-    populatePresetSelect();
-    if (data.lastState && typeof data.lastState === 'object') {
-      const { __presetId, ...lastParams } = data.lastState;
-      state.params = { ...DEFAULT_PARAMS, ...lastParams };
-      if (__presetId && allPresets().some((preset) => preset.id === __presetId)) {
-        state.currentPresetId = __presetId;
-      } else if (lastParams.visualMode === 'waveform') {
-        state.currentPresetId = 'builtin-waveform';
-      } else if (lastParams.heightLimit === false) {
-        state.currentPresetId = 'builtin-dynamic';
-      } else if (lastParams.horizontalAlign === 'left' && lastParams.showBaseline) {
-        state.currentPresetId = 'builtin-player-strip';
-      }
-      applyParamsToUI();
+  state.userPresets = Array.isArray(data.userPresets) ? data.userPresets : [];
+  populatePresetSelect();
+  setDemoMode('ambient');
+  if (data.lastState && typeof data.lastState === 'object') {
+    const { __presetId, ...lastParams } = data.lastState;
+    // Beta 7：旧版保存的 lastState 没有 amp* 键，merge 默认值补齐；
+    // ampScale 派生键若被旧数据带上则丢弃。
+    const { ampScale, ...restored } = lastParams;
+    state.params = normalizeAmpParams({ ...DEFAULT_PARAMS, ...restored });
+    if (__presetId && allPresets().some((preset) => preset.id === __presetId)) {
+      state.currentPresetId = __presetId;
+    } else if (lastParams.visualMode === 'waveform') {
+      state.currentPresetId = 'builtin-waveform';
+    } else if (lastParams.horizontalAlign === 'left' && lastParams.showBaseline) {
+      state.currentPresetId = 'builtin-player-strip';
     }
+    applyParamsToUI();
+  }
   } catch (error) {
     populatePresetSelect();
+    setDemoMode('ambient');
   }
 }
 
@@ -2598,28 +3445,114 @@ function closePresetModal() {
   closeModalElement($('presetModal'));
 }
 
-async function saveCurrentPreset() {
+async function saveCurrentPreset(overwrite) {
   const name = $('presetNameInput').value.trim();
   if (!name) {
     showToast('给预设起一个名字。', 'error', 2200);
     return;
   }
+  if (name.length > 40) {
+    showToast('名字太长，最多 40 个字符。', 'error', 2200);
+    return;
+  }
 
-  const preset = {
-    id: `user-${Date.now()}`,
-    name,
-    builtin: false,
-    params: { ...state.params }
-  };
-  state.userPresets.push(preset);
-  state.currentPresetId = preset.id;
+  // A preset with this exact name (builtin or user) is the overwrite candidate.
+  const existing = allPresets().find((item) => item.name === name);
+
+  if (existing && existing.builtin) {
+    showToast('内置预设不能被覆盖，请换一个名字或“另存为新预设”。', 'error', 2800);
+    return;
+  }
+
+  if (existing && !overwrite) {
+    showToast('已有同名预设。可点“保存”覆盖它，或改名后另存为新预设。', 'error', 2800);
+    return;
+  }
+
+  if (existing && overwrite) {
+    const ok = window.confirm(`确定用当前参数覆盖预设“${name}”吗？`);
+    if (!ok) return;
+    existing.params = normalizeAmpParams({ ...state.params });
+    state.currentPresetId = existing.id;
+  } else {
+    const preset = {
+      id: `user-${Date.now()}`,
+      name,
+      builtin: false,
+      params: normalizeAmpParams({ ...state.params })
+    };
+    state.userPresets.push(preset);
+    state.currentPresetId = preset.id;
+  }
+
   populatePresetSelect();
   closePresetModal();
   await window.api.savePresets({
     userPresets: state.userPresets,
     lastState: persistedState()
   });
-  showToast(`预设“${name}”已保存。`, 'success', 2400);
+  showToast(existing && overwrite ? `已覆盖预设“${name}”。` : `预设“${name}”已保存。`, 'success', 2400);
+}
+
+async function renamePreset() {
+  const preset = allPresets().find((item) => item.id === state.currentPresetId);
+  if (!preset || preset.builtin) {
+    showToast('内置预设不能改名。', 'error', 2200);
+    return;
+  }
+  const input = $('presetRenameInput');
+  input.value = preset.name;
+  input.classList.remove('hidden');
+  input.focus();
+  input.select();
+  $('renamePresetBtn').disabled = true;
+
+  const commit = async () => {
+    const name = input.value.trim();
+    if (!name) {
+      showToast('预设名不能为空。', 'error', 2200);
+      return;
+    }
+    if (name.length > 40) {
+      showToast('名字太长，最多 40 个字符。', 'error', 2200);
+      return;
+    }
+    const duplicate = allPresets().some((item) => item.id !== preset.id && item.name === name);
+    if (duplicate) {
+      showToast('已有同名预设。', 'error', 2400);
+      return;
+    }
+    preset.name = name;
+    input.classList.add('hidden');
+    $('renamePresetBtn').disabled = false;
+    populatePresetSelect();
+    await window.api.savePresets({
+      userPresets: state.userPresets,
+      lastState: persistedState()
+    });
+    setStatus(`预设已改名：${name}`);
+    showToast(`预设已改名为“${name}”。`, 'success', 2400);
+  };
+
+  const cancel = () => {
+    input.classList.add('hidden');
+    $('renamePresetBtn').disabled = false;
+    input.removeEventListener('keydown', onKey);
+    input.removeEventListener('blur', cancel);
+  };
+
+  const onKey = (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commit();
+      input.removeEventListener('keydown', onKey);
+      input.removeEventListener('blur', cancel);
+    } else if (event.key === 'Escape') {
+      cancel();
+    }
+  };
+  input.addEventListener('keydown', onKey);
+  input.addEventListener('blur', cancel);
 }
 
 async function deleteCurrentPreset() {
@@ -2874,7 +3807,8 @@ async function startExport() {
     bars: state.bars,
     envelope: state.envelope,
     envelopeRate: state.envelopeRate,
-    params: { ...state.params },
+    params: { ...state.params, ampScale: undefined },
+    ampEnv: state.ampEnv,
     outputPath: state.exportPath
   };
 
@@ -2982,12 +3916,72 @@ function wireEvents() {
     }
   });
   document.querySelectorAll('#themeGrid [data-theme]').forEach((button) => {
-    button.addEventListener('click', () => setTheme(button.dataset.theme));
+    button.addEventListener('click', () => chooseTheme(button.dataset.theme));
   });
+  $('followSystemTheme').addEventListener('change', (event) => {
+    setFollowSystem(event.target.checked === true);
+  });
+
+  // Beta 0.7.1: uninstall confirmation dialog. Kept above settings so closing
+  // it returns to the About panel with the settings frame still mounted.
+  $('uninstallOpenBtn').addEventListener('click', openUninstallDialog);
+  $('uninstallCancelBtn').addEventListener('click', closeUninstallDialog);
+  $('uninstallCancelIcon').addEventListener('click', closeUninstallDialog);
+  $('uninstallConfirmBtn').addEventListener('click', confirmUninstall);
+  $('uninstallModal').addEventListener('click', (event) => {
+    if (event.target === $('uninstallModal')) {
+      closeUninstallDialog();
+    }
+  });
+
+  // Beta 0.7.3: close-choice modal (main requests choice when closeBehavior='ask').
+  $('closeChoiceHideBtn').addEventListener('click', () => resolveCloseChoice('hide'));
+  $('closeChoiceQuitBtn').addEventListener('click', () => resolveCloseChoice('quit'));
+  $('closeChoiceCloseBtn').addEventListener('click', () => resolveCloseChoice('cancel'));
+  $('closeChoiceModal').addEventListener('click', (event) => {
+    if (event.target === $('closeChoiceModal')) resolveCloseChoice('cancel');
+  });
+  bindCloseRequestedHandler();
+
+  // Beta 7: settings sidebar navigation + storage + update + about panels.
+  document.querySelectorAll('.settings-nav-item').forEach((button) => {
+    button.addEventListener('click', () => activateSettingsPanel(button.dataset.panel));
+  });
+  $('exportDirChooseBtn').addEventListener('click', chooseAndSetExportDir);
+  $('exportDirClearBtn').addEventListener('click', clearExportDir);
+  $('presetsDirChooseBtn').addEventListener('click', chooseAndSetPresetsDir);
+  $('presetsDirClearBtn').addEventListener('click', clearPresetsDir);
+  $('autoUpdateCheck').addEventListener('change', async (event) => {
+    const enabled = event.target.checked === true;
+    const result = await window.api.setAutoUpdate(enabled);
+    if (result.ok) {
+      settingsState.autoUpdateCheck = result.autoUpdateCheck;
+      showToast(enabled ? '已开启自动检查更新。' : '已关闭自动检查更新。', 'success', 2200);
+    }
+  });
+  $('checkUpdateBtn').addEventListener('click', () => checkForUpdatesNow(false));
+  $('rollbackOpenFolderBtn').addEventListener('click', openRollbackFolder);
+  $('rollbackRefreshBtn').addEventListener('click', refreshRollbacks);
+  $('rollbackModalCloseBtn').addEventListener('click', () => closeRollbackModal());
+  $('rollbackModalCancelBtn').addEventListener('click', () => closeRollbackModal());
+  $('rollbackModalConfirmBtn').addEventListener('click', confirmRollbackFromModal);
+  $('rollbackModal').addEventListener('click', (event) => {
+    if (event.target === $('rollbackModal')) closeRollbackModal();
+  });
+  $('githubLink').addEventListener('click', (event) => {
+    event.preventDefault();
+    openGithub();
+  });
+
+  $('renamePresetBtn').addEventListener('click', renamePreset);
+  $('presetSaveAsBtn').addEventListener('click', () => saveCurrentPreset(false));
+  $('presetConfirmBtn').addEventListener('click', () => saveCurrentPreset(true));
   $('exportBtn').addEventListener('click', openExportModal);
   $('playBtn').addEventListener('click', togglePlay);
-  $('panelResetBtn').addEventListener('click', resetParams);
-  $('resetBtn').addEventListener('click', resetParams);
+  $('panelResetBtn').addEventListener('click', () => openResetPopover($('panelResetBtn')));
+  $('resetBtn').addEventListener('click', () => openResetPopover($('resetBtn')));
+  $('resetCancelBtn').addEventListener('click', () => closeResetPopover({ restoreFocus: true }));
+  $('resetConfirmBtn').addEventListener('click', confirmResetPopover);
 
   const previewCanvas = $('previewCanvas');
   previewCanvas.addEventListener('pointerdown', startPreviewDrag);
@@ -3072,6 +4066,37 @@ function wireEvents() {
     debounceSaveState();
   });
 
+  // Beta 7 鼓点缩放：启用开关重算包络；分段按钮写参数并刷新选中态。
+  $('ampEnabled').addEventListener('change', (event) => {
+    state.params.ampEnabled = event.target.checked === true;
+    scheduleDerive();
+    applyParamsToUI();
+    debounceSaveState();
+  });
+
+  const setAmpSegment = (selector, dataAttr, datasetKey, key, cast) => {
+    document.querySelectorAll(`${selector} [data-${dataAttr}]`).forEach((button) => {
+      button.addEventListener('click', () => {
+        const raw = button.dataset[datasetKey];
+        const value = cast ? cast(raw) : raw;
+        if (state.params[key] === value) return;
+        state.params[key] = value;
+        scheduleDerive();
+        applyParamsToUI();
+        debounceSaveState();
+      });
+    });
+  };
+  setAmpSegment('#ampSourceControl', 'amp-source', 'ampSource', 'ampSource');
+  setAmpSegment('#ampAnchorControl', 'amp-anchor', 'ampAnchor', 'ampAnchor');
+  setAmpSegment(
+    '#ampBaselineControl',
+    'amp-baseline',
+    'ampBaseline',
+    'ampScaleBaseline',
+    (raw) => raw === 'true'
+  );
+
   for (const id of ['fixedBarWidth', 'heightLimit']) {
     $(id).addEventListener('pointerdown', rememberControlScroll);
     $(id).addEventListener('mousedown', rememberControlScroll);
@@ -3153,9 +4178,8 @@ function wireEvents() {
   $('deletePresetBtn').addEventListener('click', deleteCurrentPreset);
   $('presetCloseBtn').addEventListener('click', closePresetModal);
   $('presetCancelBtn').addEventListener('click', closePresetModal);
-  $('presetConfirmBtn').addEventListener('click', saveCurrentPreset);
   $('presetNameInput').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') saveCurrentPreset();
+    if (event.key === 'Enter') saveCurrentPreset(true);
     if (event.key === 'Escape') closePresetModal();
   });
 
@@ -3260,19 +4284,35 @@ function wireEvents() {
         zoomPreviewBy(1 / PREVIEW_ZOOM_STEP);
       }
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') {
-      event.preventDefault();
-      importAudioFromDialog();
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') {
+    event.preventDefault();
+    importAudioFromDialog();
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'e') {
+    event.preventDefault();
+    openExportModal();
+  }
+  if (event.key === 'Escape') {
+    if (!$('resetPopover') || false) {
+      // no-op
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'e') {
-      event.preventDefault();
-      openExportModal();
-    }
-    if (event.key === 'Escape') {
-      if (!$('presetModal').classList.contains('hidden')) closePresetModal();
-      else if (!$('exportModal').classList.contains('hidden')) closeExportModal();
-      else if (!$('settingsModal').classList.contains('hidden')) closeSettings();
-    }
+    if (!$('closeChoiceModal').classList.contains('hidden')) resolveCloseChoice('cancel');
+    else if (!$('rollbackModal').classList.contains('hidden')) closeRollbackModal();
+    else if (!$('uninstallModal').classList.contains('hidden')) closeUninstallDialog();
+    else if (!$('presetModal').classList.contains('hidden')) closePresetModal();
+    else if (!$('exportModal').classList.contains('hidden')) closeExportModal();
+    else if (!$('settingsModal').classList.contains('hidden')) closeSettings();
+    else if ($('resetPopover') && !$('resetPopover').classList.contains('hidden')) closeResetPopover({ restoreFocus: true });
+  }
+});
+
+  document.addEventListener('pointerdown', (event) => {
+    const popover = $('resetPopover');
+    if (!popover || popover.classList.contains('hidden')) return;
+    const target = event.target;
+    if (popover.contains(target)) return;
+    if (resetPopoverTrigger && resetPopoverTrigger.contains(target)) return;
+    closeResetPopover();
   });
 
   window.api.onExportProgress(onExportProgress);
@@ -3292,26 +4332,37 @@ function wireEvents() {
 
 async function boot() {
   wireEvents();
-  let savedTheme = 'graphite';
-  try {
-    savedTheme = localStorage.getItem('spectrum.theme') || 'graphite';
-  } catch (error) {
-    // Local storage is optional.
-  }
-  setTheme(savedTheme);
+  initTheme();
   renderPalettes();
   applyParamsToUI();
   updatePreviewViewUI();
   populatePresetSelect();
   await loadPresetsFromDisk();
   populatePresetSelect();
+  await refreshSettingsUI();
   setStatus('准备就绪 · 导入一首音乐开始');
 
   try {
     const info = await window.api.appInfo();
-    $('appVersion').textContent = `v${info.version}`;
+    currentAppInfo = info;
+    // Keep the stable 0.1.0 version in the footer but surface the beta channel too.
+    $('appVersion').textContent = `正式版 ${info.version} · Beta ${BUILD_VERSION}`;
+    refreshUninstallEntry(info);
+    refreshRollbacks();
   } catch (error) {
-    // The version label is non-essential.
+    // The version label is non-essential; still reflect a missing uninstall API.
+    refreshUninstallEntry(null);
+  }
+
+  // Beta 7: async startup update check. Offline/timeout stays silent, but a
+  // found newer release must ask the user (silent=false so promptUpdate fires).
+  try {
+    if (settingsState.autoUpdateCheck !== false) {
+      // "不再提醒更新" keeps the quiet check but suppresses the startup prompt.
+      checkForUpdatesNow(settingsState.suppressUpdatePrompts === true);
+    }
+  } catch (error) {
+    // Never block startup on update check.
   }
 
   requestAnimationFrame(previewLoop);
