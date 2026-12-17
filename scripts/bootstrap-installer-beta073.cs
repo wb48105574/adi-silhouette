@@ -101,7 +101,11 @@ internal sealed class Options
 internal sealed class InstallerCore
 {
     private const string UserAgent = "ADI-Silhouette-Setup/0.7.3-beta (+https://github.com/wb48105574/adi-silhouette)";
-    private const int MaxAttempts = 40;
+    // Stop only after this many consecutive attempts make NO progress.
+    // While a flaky connection keeps adding bytes, RANGE resume may continue
+    // for as many attempts as it needs (no artificial 120-attempt ceiling).
+    private const int MaxAttempts = 10;
+    private const long ExpectedPayloadBytes = 114445373L;
     private static readonly object LogLock = new object();
 
     private const string UninstallRegistryKey =
@@ -113,6 +117,24 @@ internal sealed class InstallerCore
     private readonly Action<string> log;
     private readonly Func<bool> isCancelled;
     private readonly Action<WebRequest> setActiveRequest;
+
+    static InstallerCore()
+    {
+        // .NET's HTTP stack can default to older TLS/CRL behaviour on some
+        // Windows installs. GitHub requires TLS 1.2; skipping the online CRL
+        // lookup also avoids a second, slow connection that frequently times
+        // out on restricted networks. The payload SHA-256 is still verified.
+        try
+        {
+            ServicePointManager.SecurityProtocol =
+                (SecurityProtocolType)3072 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+            ServicePointManager.CheckCertificateRevocationList = false;
+            ServicePointManager.DefaultConnectionLimit = 8;
+        }
+        catch
+        {
+        }
+    }
 
     public InstallerCore(
         Options options,
@@ -420,6 +442,151 @@ internal sealed class InstallerCore
     }
 
     private string DownloadWithResume(string partPath, string expectedHash)
+    {
+        // Windows 10/11 ships curl.exe (Schannel). It handles GitHub's
+        // redirects, Range resume and flaky connections much more reliably
+        // than HttpWebRequest in restricted networks. Prefer it; keep the
+        // managed downloader as a fallback when curl is unavailable.
+        string curlPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "curl.exe");
+        if (File.Exists(curlPath))
+        {
+            try
+            {
+                return DownloadWithCurl(partPath, expectedHash, curlPath);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                log("System curl downloader stopped: " + ex.Message + ". Trying built-in HTTP downloader.");
+            }
+        }
+        return DownloadWithHttpResume(partPath, expectedHash);
+    }
+
+    private string DownloadWithCurl(string partPath, string expectedHash, string curlPath)
+    {
+        int stalled = 0;
+        if (File.Exists(partPath) && HashFile(partPath).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+        {
+            long complete = new FileInfo(partPath).Length;
+            progress(complete, Math.Max(ExpectedPayloadBytes, complete));
+            return partPath;
+        }
+        while (stalled < MaxAttempts)
+        {
+            CheckCancelled();
+            long before = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+            string args =
+                "--location --fail --silent --show-error --ssl-no-revoke " +
+                "--connect-timeout 20 --speed-time 45 --speed-limit 128 " +
+                "--output \"" + partPath + "\"";
+            if (before > 0) args += " --continue-at -";
+            args += " \"" + options.PayloadUrl + "\"";
+
+            ProcessStartInfo info = new ProcessStartInfo(curlPath, args);
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.WindowStyle = ProcessWindowStyle.Hidden;
+            info.RedirectStandardError = true;
+            info.RedirectStandardOutput = true;
+
+            int exitCode = -1;
+            string stderr = "";
+            using (Process process = Process.Start(info))
+            {
+                if (process == null) throw new IOException("无法启动 curl.exe。");
+                long last = before;
+                DateTime lastMove = DateTime.UtcNow;
+                while (!process.WaitForExit(250))
+                {
+                    if (isCancelled())
+                    {
+                        try { if (!process.HasExited) process.Kill(); } catch { }
+                        throw new OperationCanceledException();
+                    }
+                    long now = File.Exists(partPath) ? new FileInfo(partPath).Length : before;
+                    if (now != last)
+                    {
+                        last = now;
+                        lastMove = DateTime.UtcNow;
+                        progress(now, Math.Max(ExpectedPayloadBytes, now));
+                    }
+                    else if ((DateTime.UtcNow - lastMove).TotalSeconds > 90)
+                    {
+                        // curl normally enforces --speed-time itself. This
+                        // watchdog also covers DNS or proxy stalls.
+                        try { if (!process.HasExited) process.Kill(); } catch { }
+                        break;
+                    }
+                }
+                if (!process.HasExited)
+                {
+                    try { process.Kill(); } catch { }
+                }
+                try { process.WaitForExit(2000); } catch { }
+                try { exitCode = process.ExitCode; } catch { exitCode = -1; }
+                try { stderr = process.StandardError.ReadToEnd(); } catch { stderr = ""; }
+            }
+
+            long after = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+            progress(after, Math.Max(ExpectedPayloadBytes, after));
+            if (exitCode == 0)
+            {
+                SetStatus("下载完成，正在校验 SHA-256…");
+                string actual = HashFile(partPath);
+                if (actual.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    log("curl: read to EOF. bytes=" + after + " · SHA-256 verified");
+                    return partPath;
+                }
+                log("curl hash mismatch. expected=" + expectedHash + " actual=" + actual + ". Restarting download.");
+                TryDeleteFile(partPath);
+                stalled++;
+                continue;
+            }
+
+            if (exitCode == 33)
+            {
+                // Server refused a Range request. Remove the partial file and
+                // let the next attempt start again from byte 0.
+                log("curl cannot resume this response; restarting download from zero.");
+                TryDeleteFile(partPath);
+                stalled = 0;
+                Thread.Sleep(200);
+                continue;
+            }
+
+            log("curl interrupted (exit=" + exitCode + "): " + stderr.Trim());
+            if (after > before)
+            {
+                stalled = 0;
+                SetStatus(
+                    "连接中断，已保存 " + FormatMb(after) + "；正在自动断点续传…");
+                Thread.Sleep(150);
+            }
+            else
+            {
+                stalled++;
+                if (stalled >= MaxAttempts) break;
+                SetStatus(
+                    "暂未取得新进度（第 " + stalled + "/" + MaxAttempts +
+                    " 次），稍后自动重试…");
+                Thread.Sleep(Math.Min(6000, 700 + stalled * 450));
+            }
+        }
+        throw new IOException(
+            "系统下载器连续 " + MaxAttempts + " 次没有取得新进度，网络可能暂时不可用。" +
+            "已保留的临时文件会在下次启动时继续断点下载。");
+    }
+
+    // Managed fallback used only if the system curl.exe is unavailable or
+    // cannot run. This used to be the primary downloader.
+    private string DownloadWithHttpResume(string partPath, string expectedHash)
     {
         for (int outer = 0; outer < 3; outer++)
         {
