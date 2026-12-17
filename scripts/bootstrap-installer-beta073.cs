@@ -18,6 +18,7 @@
 //   /no-launch           do not start the app after a silent install (for tests)
 //   /dir:<path>          install to a custom folder
 //   /no-shortcut         do not create/update the desktop shortcut
+//   /local               use the 7z + checksum beside this installer (offline test only)
 
 using System;
 using System.Diagnostics;
@@ -37,6 +38,7 @@ internal sealed class Options
     public bool NoLaunch;
     public string InstallDir = "";
     public bool DesktopShortcut = true;
+    public bool UseLocalPayload;
     public string BaseUrl = "https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/";
     public string PayloadName = "adi-silhouette-v0.7.3-beta-portable.7z";
     public string ChecksumName = "SHA256SUMS-v0.7.3-beta.txt";
@@ -93,6 +95,11 @@ internal sealed class Options
             {
                 o.DesktopShortcut = true;
             }
+            else if (a.Equals("/local", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--local", StringComparison.OrdinalIgnoreCase))
+            {
+                o.UseLocalPayload = true;
+            }
         }
         return o;
     }
@@ -105,7 +112,13 @@ internal sealed class InstallerCore
     // While a flaky connection keeps adding bytes, RANGE resume may continue
     // for as many attempts as it needs (no artificial 120-attempt ceiling).
     private const int MaxAttempts = 10;
+    private const int SegmentCount = 8;
     private const long ExpectedPayloadBytes = 114445373L;
+    private const string DefaultPayloadUrl =
+        "https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/adi-silhouette-v0.7.3-beta-portable.7z";
+    private const string DefaultPayloadSha256 =
+        "613f33c41f13f9c0e036a316429148b6a154bad39759521eafc2547c5a5481f1";
+    private const long DefaultPayloadSize = 114447631L;
     private static readonly object LogLock = new object();
 
     private const string UninstallRegistryKey =
@@ -255,10 +268,17 @@ internal sealed class InstallerCore
         {
             throw new InvalidOperationException(targetError);
         }
-        string partPath = Path.Combine(CacheDirectory, options.PayloadName + ".part");
+        // Every installer window gets its own job folder. Running two
+        // installers at once must never fight over a shared partial file.
+        string jobDir = Path.Combine(
+            CacheDirectory,
+            "jobs",
+            "job-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(jobDir);
+        string partPath = Path.Combine(jobDir, options.PayloadName);
         log(
             "Start. base=" + options.BaseUrl + " payload=" + options.PayloadName +
-            " part=" + partPath + " target=" + target +
+            " job=" + jobDir + " target=" + target +
             " shortcut=" + options.DesktopShortcut +
             " launch=" + (!options.NoLaunch));
 
@@ -267,21 +287,16 @@ internal sealed class InstallerCore
         string localChecksum = Path.Combine(localDir, options.ChecksumName);
         string expectedHash;
         string verifiedPath;
-        if (File.Exists(localPayload) && File.Exists(localChecksum))
+        if (options.UseLocalPayload && File.Exists(localPayload) && File.Exists(localChecksum))
         {
-            // Local beta packages are not uploaded yet. When the matching 7z
-            // and checksum sit beside this installer, verify that copy and
-            // install from it without requiring a network round-trip.
+            // Explicit opt-in only: /local uses the 7z beside the installer.
+            // The normal path always downloads from the published release.
             SetStatus("正在读取同目录安装包…");
             expectedHash = ExpectedHashFromText(File.ReadAllText(localChecksum, Encoding.UTF8));
-            log("Local payload: " + localPayload);
+            log("Local payload (explicit /local): " + localPayload);
             log("Expected SHA-256: " + expectedHash);
-            if (!File.Exists(partPath) ||
-                !HashFile(partPath).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
-            {
-                SetStatus("正在复制同目录安装包…");
-                File.Copy(localPayload, partPath, true);
-            }
+            SetStatus("正在复制同目录安装包…");
+            File.Copy(localPayload, partPath, true);
             if (!HashFile(partPath).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException(
@@ -291,11 +306,24 @@ internal sealed class InstallerCore
         }
         else
         {
-            SetStatus("正在连接官方发布页…");
-            expectedHash = FetchExpectedHash();
-            log("Expected SHA-256: " + expectedHash);
+            bool isDefaultSource = options.PayloadUrl.Equals(
+                DefaultPayloadUrl, StringComparison.OrdinalIgnoreCase);
+            if (isDefaultSource)
+            {
+                expectedHash = DefaultPayloadSha256;
+                log("Expected SHA-256 (built-in): " + expectedHash);
+            }
+            else
+            {
+                SetStatus("正在连接官方发布页…");
+                expectedHash = FetchExpectedHash();
+                log("Expected SHA-256: " + expectedHash);
+            }
             SetStatus("正在准备下载…");
-            verifiedPath = DownloadWithResume(partPath, expectedHash);
+            verifiedPath = DownloadWithResume(
+                partPath,
+                expectedHash,
+                isDefaultSource ? DefaultPayloadSize : 0L);
         }
         progress(1, 1);
         log("Downloaded and verified: " + verifiedPath);
@@ -337,6 +365,7 @@ internal sealed class InstallerCore
             WriteUninstallRegistry(target);
             log("Installed to " + target);
             TryDeleteFile(verifiedPath);
+            try { if (Directory.Exists(jobDir)) Directory.Delete(jobDir, true); } catch { }
             SetStatus("安装完成。");
         }
         finally
@@ -441,17 +470,34 @@ internal sealed class InstallerCore
         throw new IOException("checksum download failed");
     }
 
-    private string DownloadWithResume(string partPath, string expectedHash)
+    private string DownloadWithResume(string partPath, string expectedHash, long knownTotal)
     {
-        // Windows 10/11 ships curl.exe (Schannel). It handles GitHub's
-        // redirects, Range resume and flaky connections much more reliably
-        // than HttpWebRequest in restricted networks. Prefer it; keep the
-        // managed downloader as a fallback when curl is unavailable.
+        // Windows 10/11 ships curl.exe (Schannel). Prefer parallel Range
+        // connections, each writing its own segment, then merge and verify.
+        // A single connection is kept only as a fallback.
         string curlPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System),
             "curl.exe");
         if (File.Exists(curlPath))
         {
+            try
+            {
+                string segmented = DownloadWithSegmentedCurl(
+                    partPath, expectedHash, curlPath, knownTotal);
+                if (segmented != null)
+                {
+                    return segmented;
+                }
+                log("Segmented download unavailable; using a single connection.");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                log("Segmented download stopped: " + ex.Message + ". Trying single connection.");
+            }
             try
             {
                 return DownloadWithCurl(partPath, expectedHash, curlPath);
@@ -466,6 +512,241 @@ internal sealed class InstallerCore
             }
         }
         return DownloadWithHttpResume(partPath, expectedHash);
+    }
+
+    private string DownloadWithSegmentedCurl(
+        string partPath, string expectedHash, string curlPath, long knownTotal)
+    {
+        long total = knownTotal > 0 ? knownTotal : QueryRemoteLength(curlPath);
+        if (total <= 0)
+        {
+            log("Remote length or Range support unknown; cannot split this response.");
+            return null;
+        }
+        if (total < 4L * 1024L * 1024L)
+        {
+            return null;
+        }
+
+        int parts = SegmentCount;
+        string[] segments = new string[parts];
+        Thread[] threads = new Thread[parts];
+        Exception failure = null;
+        object gate = new object();
+        log("Segmented download: " + parts + " connections, bytes=" + total);
+        for (int i = 0; i < parts; i++)
+        {
+            int index = i;
+            long start = total * i / parts;
+            long end = total * (i + 1) / parts - 1;
+            segments[i] = partPath + ".seg" + i;
+            threads[i] = new Thread(new ThreadStart(delegate
+            {
+                try
+                {
+                    DownloadSegment(curlPath, start, end, segments[index], index);
+                }
+                catch (Exception ex)
+                {
+                    lock (gate)
+                    {
+                        if (failure == null) failure = ex;
+                    }
+                }
+            }));
+            threads[i].IsBackground = true;
+            threads[i].Start();
+        }
+
+        while (true)
+        {
+            bool alive = false;
+            long have = 0;
+            for (int i = 0; i < parts; i++)
+            {
+                if (threads[i].IsAlive) alive = true;
+                try
+                {
+                    if (File.Exists(segments[i]))
+                        have += new FileInfo(segments[i]).Length;
+                }
+                catch
+                {
+                }
+            }
+            if (have > total) have = total;
+            progress(have, total);
+            status(
+                "正在多线程下载… " +
+                (have / 1048576.0).ToString("0.0") + " / " +
+                (total / 1048576.0).ToString("0.0") + " MB");
+            if (!alive) break;
+            CheckCancelled();
+            Thread.Sleep(250);
+        }
+        for (int i = 0; i < parts; i++) threads[i].Join();
+        if (failure != null)
+        {
+            throw new IOException("分段下载失败：" + failure.Message, failure);
+        }
+
+        for (int i = 0; i < parts; i++)
+        {
+            long want = total * (i + 1) / parts - total * i / parts;
+            long got = File.Exists(segments[i]) ? new FileInfo(segments[i]).Length : 0;
+            if (got != want)
+            {
+                throw new IOException(
+                    "分段 " + (i + 1) + " 不完整：" + got + "/" + want + " 字节。");
+            }
+        }
+
+        using (FileStream output = new FileStream(
+            partPath, FileMode.Create, FileAccess.Write, FileShare.Read, 131072))
+        {
+            for (int i = 0; i < parts; i++)
+            {
+                using (FileStream input = File.OpenRead(segments[i]))
+                {
+                    input.CopyTo(output, 131072);
+                }
+            }
+        }
+        long merged = new FileInfo(partPath).Length;
+        string actual = HashFile(partPath);
+        if (merged != total ||
+            !actual.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+        {
+            TryDeleteFile(partPath);
+            throw new InvalidDataException(
+                "多线程合并后的 SHA-256 校验失败。expected=" + expectedHash + " actual=" + actual);
+        }
+        for (int i = 0; i < parts; i++) TryDeleteFile(segments[i]);
+        log(
+            "Segmented download verified. bytes=" + merged +
+            " connections=" + parts + " sha256=" + actual);
+        return partPath;
+    }
+
+    private long QueryRemoteLength(string curlPath)
+    {
+        try
+        {
+            ProcessStartInfo info = new ProcessStartInfo(
+                curlPath,
+                "--silent --show-error --location --head --max-time 25 --ssl-no-revoke " +
+                "--user-agent \"" + UserAgent + "\" \"" + options.PayloadUrl + "\"");
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            using (Process process = Process.Start(info))
+            {
+                string output = process.StandardOutput.ReadToEnd();
+                process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(30000))
+                {
+                    try { process.Kill(); } catch { }
+                    return 0;
+                }
+                long length = 0;
+                bool rangeOk = false;
+                using (System.IO.StringReader reader = new System.IO.StringReader(output))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        string trimmed = line.Trim();
+                        if (trimmed.StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            length = 0;
+                            rangeOk = false;
+                        }
+                        else if (trimmed.StartsWith("content-length:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            long parsed;
+                            if (long.TryParse(trimmed.Substring(15).Trim(), out parsed)) length = parsed;
+                        }
+                        else if (trimmed.StartsWith("accept-ranges:", StringComparison.OrdinalIgnoreCase)
+                            && trimmed.IndexOf("bytes", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            rangeOk = true;
+                        }
+                    }
+                }
+                if (length > 0 && rangeOk) return length;
+            }
+        }
+        catch
+        {
+        }
+        return 0;
+    }
+
+    private void DownloadSegment(
+        string curlPath, long start, long end, string segmentPath, int index)
+    {
+        long want = end - start + 1;
+        int stalled = 0;
+        while (true)
+        {
+            CheckCancelled();
+            long have = File.Exists(segmentPath) ? new FileInfo(segmentPath).Length : 0;
+            if (have >= want) return;
+            if (have > want)
+            {
+                TryDeleteFile(segmentPath);
+                have = 0;
+            }
+            string tempPath = segmentPath + ".tmp";
+            TryDeleteFile(tempPath);
+            string args =
+                "--location --fail --silent --show-error --ssl-no-revoke " +
+                "--connect-timeout 30 --speed-time 45 --speed-limit 128 " +
+                "--range " + (start + have) + "-" + end +
+                " --output \"" + tempPath + "\" \"" + options.PayloadUrl + "\"";
+            ProcessStartInfo info = new ProcessStartInfo(curlPath, args);
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.RedirectStandardError = true;
+            int exitCode;
+            using (Process process = Process.Start(info))
+            {
+                if (process == null) throw new IOException("无法启动 curl.exe。");
+                string errorText = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                exitCode = process.ExitCode;
+            }
+            long got = File.Exists(tempPath) ? new FileInfo(tempPath).Length : 0;
+            long remaining = want - have;
+            if (got > remaining)
+            {
+                TryDeleteFile(tempPath);
+                throw new IOException(
+                    "分段 " + (index + 1) + " 返回的字节超过请求范围（服务器可能忽略了 Range）。");
+            }
+            if (got > 0)
+            {
+                using (FileStream destination = new FileStream(
+                    segmentPath, FileMode.Append, FileAccess.Write, FileShare.Read))
+                using (FileStream source = File.OpenRead(tempPath))
+                {
+                    source.CopyTo(destination, 131072);
+                }
+            }
+            TryDeleteFile(tempPath);
+            long now = File.Exists(segmentPath) ? new FileInfo(segmentPath).Length : 0;
+            if (now >= want) return;
+            if (now > have) stalled = 0; else stalled++;
+            log(
+                "Segment " + (index + 1) + "/" + SegmentCount + ": " + now + "/" + want +
+                " (curl exit " + exitCode + ", no-progress " + stalled + ")");
+            if (stalled >= 10)
+            {
+                throw new IOException("分段 " + (index + 1) + " 连续没有取得新进度。");
+            }
+            if (stalled > 0) Thread.Sleep(500);
+        }
     }
 
     private string DownloadWithCurl(string partPath, string expectedHash, string curlPath)
@@ -1027,8 +1308,8 @@ internal sealed class InstallerForm : Form
 
         Label intro = new Label();
         intro.Text =
-            "安装 ADI Silhouette Beta 0.7.3 本地测试版。\n" +
-            "优先用同目录安装包；否则从 GitHub 下载并校验 SHA-256。";
+            "安装 ADI Silhouette Beta 0.7.3。\n" +
+            "从 GitHub 官方发布页多线程分段下载，完成后校验 SHA-256。";
         intro.ForeColor = SystemColors.ControlText;
         intro.AutoSize = true;
         intro.Location = new Point(24, 86);

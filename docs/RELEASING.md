@@ -5,12 +5,12 @@
 | 资产 | 用途 |
 | --- | --- |
 | `adi-silhouette-portable.7z` | 完整的免安装包，约 109 MiB |
-| `ADI-Silhouette-Setup.exe` | 约 41 KB 的下载安装引导，从同一个 Release 拉取并校验便携包 |
+| `ADI-Silhouette-Setup.exe` | 约 70 KB 的下载安装引导，从同一个 Release 拉取并校验便携包 |
 | `SHA256SUMS.txt` | 便携包与引导程序的 SHA-256 校验值 |
 
 ## 为什么这样发布
 
-GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-assets.githubusercontent.com` 往往只有几十 KB/s；完整包越大，下载越容易失败。安装引导约 41–60 KB，本身可以直接从 GitHub 页面保存；它优先使用 Windows 自带 curl.exe 通过 Range 断点续传从 GitHub 官方 Release 拉取完整便携包（连接持续取得新进度时会一直继续；连续无进展才停止，并保留 partial 供下次续传），系统下载器不可用时回退内置 HTTP 下载器。
+GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-assets.githubusercontent.com` 往往只有几十 KB/s；完整包越大，下载越容易失败。安装引导约 70 KB，本身可以直接从 GitHub 页面保存；它默认用 Windows 自带 curl.exe 把完整包按 Range 拆成 8 个独立分段并行下载、每段续传、全部到齐后合并并校验 SHA-256。每个安装器进程使用自己的随机 job 目录，避免多个安装器争抢同一个 `.part` 文件。分段不可用时回退单连接 curl 续传，再回退内置 HTTP 下载器。
 
 不要把完整包或引导程序上传到 Gitee 之类的第三方加速盘作为替代。
 
@@ -36,7 +36,7 @@ GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-asset
 ## 发布前验证
 
 - 用 Windows 自带 `tar.exe -xf release\\adi-silhouette-portable.7z` 解压，确认 `ADISilhouette/version.txt` 是正式版本号，`renderer/app.js` 没有 Beta 功能开关。
-- 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`、`/dir:<path>`、`/no-shortcut`、`/launch`、`/no-launch`，可用本地 HTTP 服务测试断点续传与 SHA-256 校验。
+- 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`、`/dir:<path>`、`/no-shortcut`、`/launch`、`/no-launch`、`/local`；`/local` 才使用同目录的 7z 与校验文件，默认始终从 GitHub 发布页做分段下载。可用本地 Range HTTP 服务测试分段、续传与 SHA-256 校验。
 - 安装向导应显示「下载并安装到」「创建桌面快捷方式」（默认勾选）和「安装完成后打开 ADI Silhouette」（默认勾选）三项；选择已有其他文件的目录时必须拒绝覆盖，不能删除用户文件。
 - 安装完成后不应弹出独立完成 MessageBox；原窗口应显示「安装完成。」与「确定」按钮。点击「确定」才关闭窗口：若勾选「安装完成后打开 ADI Silhouette」，此时才启动软件；未勾选则直接关闭、不启动。未点击确定直接关闭窗口时不应启动软件。
 - 创建桌面快捷方式时更新用户桌面的 `ADI Silhouette.lnk`；取消勾选时不要创建或改动已有快捷方式。安装应保留 `%APPDATA%\\ADI Silhouette\\presets.json` 中的用户预设。
