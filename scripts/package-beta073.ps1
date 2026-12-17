@@ -78,6 +78,10 @@ if (Test-Path -LiteralPath $betaReadme) {
   Copy-Item -LiteralPath $betaReadme -Destination (Join-Path $appDir "README.txt") -Force
   Copy-Item -LiteralPath $betaReadme -Destination (Join-Path $releaseDir "README.txt") -Force
 }
+$sevenZipLicense = Join-Path $root "docs\7-Zip-License.txt"
+if (Test-Path -LiteralPath $sevenZipLicense) {
+  Copy-Item -LiteralPath $sevenZipLicense -Destination (Join-Path $releaseDir "7-Zip-License.txt") -Force
+}
 Set-Content -LiteralPath (Join-Path $appDir "version.txt") -Value $version -NoNewline -Encoding ASCII
 
 $canvasTarget = Join-Path $appResources "node_modules\@napi-rs\canvas"
@@ -136,8 +140,31 @@ if (Test-Path -LiteralPath $bz) {
 # 4. Compile the versioned bootstrap installer.
 $installer = Join-Path $releaseDir $installerName
 if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
+$sevenZipTool = Join-Path $root "resources\7zr.exe"
+if (-not (Test-Path -LiteralPath $sevenZipTool)) { throw "7-Zip 7zr.exe not found: $sevenZipTool" }
+# The payload is rebuilt on every run (timestamps change its hash), so inject
+# its actual SHA-256 and length into the installer source instead of relying
+# on a stale hand-copied constant. The build copy lives in _beta_build, which
+# is removed below.
+$installerSourcePath = Join-Path $root "scripts\bootstrap-installer-beta073.cs"
+$installerSource = Get-Content -LiteralPath $installerSourcePath -Raw -Encoding UTF8
+$portableSizeForInstaller = (Get-Item -LiteralPath $portable).Length
+$portableHashForInstaller = (Get-FileHash -Algorithm SHA256 -LiteralPath $portable).Hash.ToLower()
+$installerSource = [regex]::Replace(
+  $installerSource,
+  '(private const string DefaultPayloadSha256\s*=\s*\r?\n\s*")[0-9a-fA-F]+(")',
+  ('${1}' + $portableHashForInstaller + '${2}')
+)
+$installerSource = [regex]::Replace(
+  $installerSource,
+  '(private const long DefaultPayloadSize\s*=\s*)[0-9]+L',
+  ('${1}' + $portableSizeForInstaller + 'L')
+)
+$installerBuildSource = Join-Path $buildRoot "bootstrap-installer-beta073.build.cs"
+Set-Content -LiteralPath $installerBuildSource -Value $installerSource -Encoding UTF8
 & $csc /nologo /target:winexe /codepage:65001 /out:$installer `
-  /win32icon:"$root\build\icon.ico" "$root\scripts\bootstrap-installer-beta073.cs" `
+  /win32icon:"$root\build\icon.ico" "$installerBuildSource" `
+  "/resource:$sevenZipTool,7zr.exe" `
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll
 if ($LASTEXITCODE -ne 0) { throw "Installer build failed: $LASTEXITCODE" }
 

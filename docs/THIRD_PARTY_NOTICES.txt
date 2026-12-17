@@ -10,3 +10,9 @@ and is used only as a separate command-line executable by Spectrum Studio.
 It is not linked into the Spectrum Studio application code.
 
 The Spectrum Studio application code is provided under the MIT license.
+
+ADI Silhouette's Windows bootstrap installer (Beta 0.7.3) embeds the
+standalone 7-Zip console program 7zr.exe version 26.04 by Igor Pavlov for
+extracting the LZMA2 portable payload. 7-Zip is distributed under the
+GNU LGPL and BSD licenses; the license text is in docs/7-Zip-License.txt
+and at https://www.7-zip.org/license.txt.

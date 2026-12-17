@@ -1,6 +1,6 @@
 // ADI Silhouette - Beta 0.7.3 download bootstrap installer
-// Small WinForms launcher: downloads the portable 7z with HTTP Range resume,
-// verifies its SHA-256, extracts it with tar.exe and installs it under
+// Small WinForms launcher: downloads the portable 7z in parallel ranges,
+// verifies its SHA-256, extracts it with the embedded 7-Zip 7zr.exe and installs it under
 // %LOCALAPPDATA%\ADISilhouette (or a user-chosen folder). The payload contains
 // uninstall.exe, so an installed copy also gets an uninstall entry in
 // HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ADISilhouette.
@@ -29,6 +29,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -118,8 +119,8 @@ internal sealed class InstallerCore
     private const string DefaultPayloadUrl =
         "https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/adi-silhouette-v0.7.3-beta-portable.7z";
     private const string DefaultPayloadSha256 =
-        "613f33c41f13f9c0e036a316429148b6a154bad39759521eafc2547c5a5481f1";
-    private const long DefaultPayloadSize = 114447631L;
+        "22bd1a69c6f0260c88172aeb6d7dd0532adfa85875eee9201ec2aeb2bd04949d";
+    private const long DefaultPayloadSize = 114444060L;
     private static readonly object LogLock = new object();
 
     private const string UninstallRegistryKey =
@@ -131,6 +132,7 @@ internal sealed class InstallerCore
     private readonly Action<string> log;
     private readonly Func<bool> isCancelled;
     private readonly Action<WebRequest> setActiveRequest;
+    private string activeJobDir;
 
     static InstallerCore()
     {
@@ -164,6 +166,28 @@ internal sealed class InstallerCore
         this.log = log ?? delegate { };
         this.isCancelled = isCancelled ?? delegate { return false; };
         this.setActiveRequest = setActiveRequest ?? delegate { };
+    }
+
+    // A failed job is not resumed by a later installer window (every window
+    // owns a fresh job folder). Remove its partial files instead of leaving
+    // misleading leftovers on disk.
+    public void CleanupJobDirectory()
+    {
+        string dir = activeJobDir;
+        activeJobDir = null;
+        if (string.IsNullOrEmpty(dir)) return;
+        try
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+                log("Incomplete download removed: " + dir);
+            }
+        }
+        catch (Exception ex)
+        {
+            log("Could not remove incomplete download: " + ex.Message);
+        }
     }
 
     public static string CacheDirectory
@@ -276,6 +300,7 @@ internal sealed class InstallerCore
             "jobs",
             "job-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(jobDir);
+        activeJobDir = jobDir;
         string partPath = Path.Combine(jobDir, options.PayloadName);
         log(
             "Start. base=" + options.BaseUrl + " payload=" + options.PayloadName +
@@ -367,6 +392,7 @@ internal sealed class InstallerCore
             log("Installed to " + target);
             TryDeleteFile(verifiedPath);
             try { if (Directory.Exists(jobDir)) Directory.Delete(jobDir, true); } catch { }
+            if (activeJobDir == jobDir) activeJobDir = null;
             SetStatus("安装完成。");
         }
         finally
@@ -963,7 +989,7 @@ internal sealed class InstallerCore
         }
         throw new IOException(
             "系统下载器连续 " + MaxAttempts + " 次没有取得新进度，网络可能暂时不可用。" +
-            "已保留的临时文件会在下次启动时继续断点下载。");
+            "请检查网络后重新点击「安装」再试。");
     }
 
     // Managed fallback used only if the system curl.exe is unavailable or
@@ -1034,7 +1060,7 @@ internal sealed class InstallerCore
             }
         }
         throw new IOException(
-            "下载没有完成。已保留的临时文件会在下次启动时继续断点下载。\n" +
+            "下载没有完成，请检查网络后重新点击「安装」再试。\n" +
             "也可以从发布页手动下载 " + options.PayloadName + " 后解压使用。");
     }
 
@@ -1110,35 +1136,61 @@ internal sealed class InstallerCore
             Path.GetTempPath(),
             "adi-silhouette-setup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        // Windows' built-in tar.exe does not support LZMA on every install
+        // (notably fresh Windows 11 images). Use the bundled official
+        // 7-Zip 7zr.exe instead so TLS/network success is not undone here.
+        string toolPath = Path.Combine(
+            Path.GetTempPath(),
+            "adi-silhouette-7zr-" + Guid.NewGuid().ToString("N") + ".exe");
+        try
+        {
+            using (Stream embedded = System.Reflection.Assembly.GetExecutingAssembly()
+                .GetManifestResourceStream("7zr.exe"))
+            {
+                if (embedded == null)
+                {
+                    throw new InvalidOperationException("安装引导缺少内置 7z 解压组件。");
+                }
+                using (FileStream output = new FileStream(
+                    toolPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    embedded.CopyTo(output);
+                }
+            }
 
-        string tarPath = Path.Combine(Environment.SystemDirectory, "tar.exe");
-        if (!File.Exists(tarPath))
-        {
-            throw new InvalidOperationException(
-                "无法找到 Windows 自带的解压工具 tar.exe。请使用 Windows 10/11 运行，或下载免安装 7z 后手动解压。");
-        }
-        ProcessStartInfo info = new ProcessStartInfo(
-            tarPath,
-            "-xf \"" + archivePath + "\" -C \"" + root + "\"");
-        info.UseShellExecute = false;
-        info.CreateNoWindow = true;
-        info.RedirectStandardError = true;
-        info.RedirectStandardOutput = true;
-        using (Process process = Process.Start(info))
-        {
-            string error = process.StandardError.ReadToEnd();
-            process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(180000))
+            ProcessStartInfo info = new ProcessStartInfo(
+                toolPath,
+                "x -y -o\"" + root + "\" \"" + archivePath + "\"");
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.RedirectStandardError = true;
+            info.RedirectStandardOutput = true;
+            using (Process process = Process.Start(info))
             {
-                try { process.Kill(); } catch { }
-                throw new IOException("解压超时。");
+                Task<string> outTask = process.StandardOutput.ReadToEndAsync();
+                Task<string> errTask = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(180000))
+                {
+                    try { process.Kill(); } catch { }
+                    throw new IOException("解压超时。");
+                }
+                string output = outTask.Result;
+                string error = errTask.Result;
+                log("7zr extraction exit=" + process.ExitCode);
+                if (process.ExitCode != 0)
+                {
+                    string detail = (error.Length > 0 ? error : output).Trim();
+                    int lineEnd = detail.IndexOf('\n');
+                    if (lineEnd >= 0) detail = detail.Substring(0, lineEnd).Trim();
+                    throw new IOException("解压失败：" + detail);
+                }
             }
-            if (process.ExitCode != 0)
-            {
-                throw new IOException("解压失败：" + error.Trim());
-            }
+            return root;
         }
-        return root;
+        finally
+        {
+            TryDeleteFile(toolPath);
+        }
     }
 
     private void StopRunningApp()
@@ -1652,9 +1704,10 @@ internal sealed class InstallerForm : Form
 
     private void WorkerMain()
     {
+        InstallerCore core = null;
         try
         {
-            InstallerCore core = new InstallerCore(
+            core = new InstallerCore(
                 options,
                 delegate(string text) { Ui(delegate { statusLabel.Text = text; }); },
                 delegate(long done, long total)
@@ -1705,9 +1758,10 @@ internal sealed class InstallerForm : Form
         catch (OperationCanceledException)
         {
             running = false;
+            if (core != null) core.CleanupJobDirectory();
             Ui(delegate
             {
-                statusLabel.Text = "已取消。已下载的部分会保留，下次继续断点下载。";
+                statusLabel.Text = "已取消。安装未完成，可以关闭这个窗口。";
                 installButton.Enabled = true;
                 locationBox.Enabled = true;
                 browseButton.Enabled = true;
@@ -1719,6 +1773,7 @@ internal sealed class InstallerForm : Form
         catch (Exception ex)
         {
             running = false;
+            if (core != null) core.CleanupJobDirectory();
             InstallerCore.WriteLog("ERROR: " + ex);
             Ui(delegate
             {
@@ -1734,8 +1789,7 @@ internal sealed class InstallerForm : Form
                 {
                     MessageBox.Show(
                         this,
-                        "安装没有完成。\n\n" + ex.Message +
-                        "\n\n已下载的部分会保留，修复网络后重新点击「安装」即可续传。",
+                        "安装没有完成。\n\n" + ex.Message + "\n\n请重新点击「安装」再试。",
                         "ADI Silhouette 安装引导",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
@@ -1794,7 +1848,7 @@ internal sealed class InstallerForm : Form
         cancelRequested = true;
         cancelButton.Enabled = false;
         cancelButton.Text = "正在取消…";
-        statusLabel.Text = "正在取消…已下载的部分会保留。";
+                statusLabel.Text = "正在取消…";
         WebRequest request = activeRequest;
         if (request != null)
         {
@@ -1835,9 +1889,10 @@ internal static class Program
 
         if (options.Silent)
         {
+            InstallerCore core = null;
             try
             {
-                InstallerCore core = new InstallerCore(
+                core = new InstallerCore(
                     options,
                     InstallerCore.WriteLog,
                     null,
@@ -1849,6 +1904,7 @@ internal static class Program
             }
             catch (Exception ex)
             {
+                if (core != null) core.CleanupJobDirectory();
                 InstallerCore.WriteLog("SILENT FAILED: " + ex);
                 return 1;
             }

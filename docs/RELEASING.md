@@ -35,7 +35,8 @@ GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-asset
 
 ## 发布前验证
 
-- 用 Windows 自带 `tar.exe -xf release\\adi-silhouette-portable.7z` 解压，确认 `ADISilhouette/version.txt` 是正式版本号，`renderer/app.js` 没有 Beta 功能开关。
+- 用 `resources\\7zr.exe x -y release\\adi-silhouette-portable.7z`（或 7-Zip / Bandizip）解压，确认 `ADISilhouette/version.txt` 是正式版本号，`renderer/app.js` 没有 Beta 功能开关。
+- Beta 0.7.3 的安装引导内置 `resources\\7zr.exe`（7-Zip 26.04）作为 `7zr.exe` 资源用于解压，不再依赖 Windows 自带 `tar.exe` 的 LZMA 支持；修改安装器源码后必须仍带 `/resource:resources\\7zr.exe,7zr.exe` 编译。
 - 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`、`/dir:<path>`、`/no-shortcut`、`/launch`、`/no-launch`、`/local`；`/local` 才使用同目录的 7z 与校验文件，默认始终从 GitHub 发布页做分段下载。可用本地 Range HTTP 服务测试分段、续传与 SHA-256 校验。
 - 安装向导应显示「下载并安装到」「创建桌面快捷方式」（默认勾选）和「安装完成后打开 ADI Silhouette」（默认勾选）三项；选择已有其他文件的目录时必须拒绝覆盖，不能删除用户文件。
 - 安装完成后不应弹出独立完成 MessageBox；原窗口应显示「安装完成。」与「确定」按钮。点击「确定」才关闭窗口：若勾选「安装完成后打开 ADI Silhouette」，此时才启动软件；未勾选则直接关闭、不启动。未点击确定直接关闭窗口时不应启动软件。
