@@ -8,7 +8,7 @@ ADI Silhouette 是一款为 Windows 打造的音频频谱 / 波形可视化工�
 
 最新正式版见 [Releases](https://github.com/wb48105574/adi-silhouette/releases)。每个版本只提供两个下载，按需要选一个即可：
 
-- **安装引导（推荐）**：`ADI-Silhouette-Setup.exe`，约 70 KB。引导程序默认从 GitHub 官方 Release 直接下载完整免安装包：用 Windows 自带的 curl 将文件分成 8 段并行下载、每段独立断点续传，全部到齐后合并并校验 SHA-256。只有连续多次没有新进度才停止；每个安装器使用独立任务目录，同时运行多个安装器不会互相占用文件。安装时可以：
+- **安装引导（推荐）**：`ADI-Silhouette-Setup.exe`，约 70 KB。引导程序先从 GitHub Release 的可用下载源（ghfast.top / gh-proxy.org / gh-proxy.com / ghproxy.net，最后回退官方源）中选择一个，再用 Windows 自带的 curl 将文件分成 8 段并行下载、每段独立断点续传，全部到齐后合并并校验 SHA-256（安装器内置的官方哈希，不信任镜像）；进度显示包含正在写入的 `.tmp`。每个安装器使用独立任务目录，同时运行多个安装器不会互相占用文件。安装时可以：
   - 选择「下载并安装到」的文件夹（默认 `%LOCALAPPDATA%\ADISilhouette`，可直接输入或浏览选择）；
   - 选择是否创建桌面快捷方式（默认勾选）；
   - 选择安装完成后是否打开 ADI Silhouette（默认勾选）。

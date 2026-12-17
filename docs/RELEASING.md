@@ -10,7 +10,7 @@
 
 ## 为什么这样发布
 
-GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-assets.githubusercontent.com` 往往只有几十 KB/s；完整包越大，下载越容易失败。安装引导约 70 KB，本身可以直接从 GitHub 页面保存；它默认用 Windows 自带 curl.exe 把完整包按 Range 拆成 8 个独立分段并行下载、每段续传、全部到齐后合并并校验 SHA-256。每个安装器进程使用自己的随机 job 目录，避免多个安装器争抢同一个 `.part` 文件。分段不可用时回退单连接 curl 续传，再回退内置 HTTP 下载器。
+GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-assets.githubusercontent.com` 往往只有几十 KB/s；完整包越大，下载越容易失败。安装引导约 70 KB，本身可以直接从 GitHub 页面保存；它先用 1 KB Range 探测公开镜像（ghfast.top / gh-proxy.org / gh-proxy.com / ghproxy.net）和官方源，再选可用源。默认始终校对安装器内置 SHA-256，自定义 `/base:` 不改写。默认用 Windows 自带 curl.exe 把完整包按 Range 拆成 8 个独立分段并行下载、每段续传、全部到齐后合并并校验 SHA-256；进度包含正在写入的 `.tmp`。每个安装器进程使用自己的随机 job 目录，避免多个安装器争抢同一个 `.part` 文件。分段失败（连续 4 次无进度）回退单连接 curl 续传，再回退内置 HTTP 下载器。
 
 不要把完整包或引导程序上传到 Gitee 之类的第三方加速盘作为替代。
 

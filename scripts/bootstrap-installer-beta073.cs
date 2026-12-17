@@ -113,6 +113,7 @@ internal sealed class InstallerCore
     // for as many attempts as it needs (no artificial 120-attempt ceiling).
     private const int MaxAttempts = 10;
     private const int SegmentCount = 8;
+    private const int SegmentMaxStalls = 4;
     private const long ExpectedPayloadBytes = 114445373L;
     private const string DefaultPayloadUrl =
         "https://github.com/wb48105574/adi-silhouette/releases/download/v0.7.3-beta/adi-silhouette-v0.7.3-beta-portable.7z";
@@ -472,46 +473,137 @@ internal sealed class InstallerCore
 
     private string DownloadWithResume(string partPath, string expectedHash, long knownTotal)
     {
-        // Windows 10/11 ships curl.exe (Schannel). Prefer parallel Range
-        // connections, each writing its own segment, then merge and verify.
-        // A single connection is kept only as a fallback.
+        // Windows 10/11 ships curl.exe (Schannel). Try a few public mirrors
+        // for the official release first (mainland GitHub can stall at 0 B/s),
+        // then the official URL. Every source must pass the same built-in
+        // SHA-256 check before installation. Custom /base URLs are never
+        // rewritten through mirrors.
         string curlPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System),
             "curl.exe");
+        string[] sourceBases = BuildPayloadSources();
+        Exception lastError = null;
         if (File.Exists(curlPath))
         {
-            try
+            foreach (string sourceBase in sourceBases)
             {
-                string segmented = DownloadWithSegmentedCurl(
-                    partPath, expectedHash, curlPath, knownTotal);
-                if (segmented != null)
+                CheckCancelled();
+                options.BaseUrl = sourceBase;
+                string payloadUrl = options.PayloadUrl;
+                log("Trying source: " + payloadUrl);
+                if (!ProbeSource(curlPath, payloadUrl))
                 {
-                    return segmented;
+                    log("Source probe was not usable; trying next source.");
+                    continue;
                 }
-                log("Segmented download unavailable; using a single connection.");
+                try
+                {
+                    string segmented = DownloadWithSegmentedCurl(
+                        partPath, expectedHash, curlPath, knownTotal);
+                    if (segmented != null) return segmented;
+                    log("Segmented download unavailable; using a single connection.");
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    ClearSegmentFiles(partPath);
+                    log("Segmented download stopped: " + ex.Message + ". Trying a single connection.");
+                }
+                try
+                {
+                    return DownloadWithCurl(partPath, expectedHash, curlPath);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    log("System curl downloader stopped: " + ex.Message + ". Trying next source.");
+                }
             }
-            catch (OperationCanceledException)
+            log("All curl sources failed; trying built-in HTTP downloader.");
+        }
+        try
+        {
+            return DownloadWithHttpResume(partPath, expectedHash);
+        }
+        catch (Exception ex)
+        {
+            if (lastError == null) lastError = ex;
+            throw new IOException("所有下载源都失败了：" + lastError.Message, lastError);
+        }
+    }
+
+    private string[] BuildPayloadSources()
+    {
+        string canonical = options.BaseUrl;
+        if (!options.PayloadUrl.Equals(DefaultPayloadUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return new string[] { canonical };
+        }
+        // Known public GitHub download proxies that were tested to answer
+        // Range requests. SHA-256 verification below makes any mirror tampering
+        // unacceptable. The official URL remains the final fallback.
+        return new string[]
+        {
+            "https://ghfast.top/" + canonical,
+            "https://gh-proxy.org/" + canonical,
+            "https://gh-proxy.com/" + canonical,
+            "https://ghproxy.net/" + canonical,
+            canonical
+        };
+    }
+
+    private bool ProbeSource(string curlPath, string payloadUrl)
+    {
+        try
+        {
+            string args =
+                "--location --fail --silent --show-error --ssl-no-revoke " +
+                "--connect-timeout 6 --max-time 15 --range 0-1023 " +
+                "-o NUL -w \"%{http_code}\" \"" + payloadUrl + "\"";
+            ProcessStartInfo info = new ProcessStartInfo(curlPath, args);
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            using (Process process = Process.Start(info))
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                log("Segmented download stopped: " + ex.Message + ". Trying single connection.");
-            }
-            try
-            {
-                return DownloadWithCurl(partPath, expectedHash, curlPath);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                log("System curl downloader stopped: " + ex.Message + ". Trying built-in HTTP downloader.");
+                if (process == null) return false;
+                string output = process.StandardOutput.ReadToEnd();
+                process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(18000))
+                {
+                    try { process.Kill(); } catch { }
+                    log("Source probe timed out.");
+                    return false;
+                }
+                string code = output.Trim();
+                bool ok = process.ExitCode == 0 && (code == "206" || code == "200");
+                log("Source probe: " + code + " " + payloadUrl);
+                return ok;
             }
         }
-        return DownloadWithHttpResume(partPath, expectedHash);
+        catch (Exception ex)
+        {
+            log("Source probe failed: " + ex.Message);
+            return false;
+        }
+    }
+
+    private void ClearSegmentFiles(string partPath)
+    {
+        for (int i = 0; i < SegmentCount; i++)
+        {
+            TryDeleteFile(partPath + ".seg" + i);
+            TryDeleteFile(partPath + ".seg" + i + ".tmp");
+        }
     }
 
     private string DownloadWithSegmentedCurl(
@@ -567,8 +659,17 @@ internal sealed class InstallerCore
                 if (threads[i].IsAlive) alive = true;
                 try
                 {
+                    long segmentBytes = 0;
                     if (File.Exists(segments[i]))
-                        have += new FileInfo(segments[i]).Length;
+                        segmentBytes += new FileInfo(segments[i]).Length;
+                    // curl writes the in-flight bytes to "<segment>.tmp" and
+                    // renames/appends only after the process exits. Counting
+                    // only the final segment file made the UI stay at 0.0 MB
+                    // until a chunk finished, even while bytes were flowing.
+                    string tempSegment = segments[i] + ".tmp";
+                    if (File.Exists(tempSegment))
+                        segmentBytes += new FileInfo(tempSegment).Length;
+                    have += segmentBytes;
                 }
                 catch
                 {
@@ -741,7 +842,7 @@ internal sealed class InstallerCore
             log(
                 "Segment " + (index + 1) + "/" + SegmentCount + ": " + now + "/" + want +
                 " (curl exit " + exitCode + ", no-progress " + stalled + ")");
-            if (stalled >= 10)
+            if (stalled >= SegmentMaxStalls)
             {
                 throw new IOException("分段 " + (index + 1) + " 连续没有取得新进度。");
             }
