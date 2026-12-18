@@ -96,7 +96,7 @@ const DARK_SYSTEM_QUERY = '(prefers-color-scheme: dark)';
 // stays untouched for the stable release). The About panel and update checks
 // key off these.
 const BUILD_CHANNEL = 'beta';
-const BUILD_VERSION = '0.7.3';
+const BUILD_VERSION = 'b0.7.4';
 const GITHUB_REPO_URL = 'https://github.com/wb48105574/adi-silhouette';
 
 const BUILTIN_PRESETS = [
@@ -2742,7 +2742,17 @@ const settingsState = {
 };
 
 let currentAppInfo = null;
-const rollbackState = { versions: [], loaded: false, busy: false };
+const rollbackState = {
+  versions: [],
+  loaded: false,
+  busy: false,
+  progress: null
+};
+
+function currentReleaseTag() {
+  if (BUILD_CHANNEL === 'beta' || BUILD_CHANNEL === 'alpha') return BUILD_VERSION;
+  return (currentAppInfo && currentAppInfo.version) || '0.1.0';
+}
 
 function activateSettingsPanel(panel) {
   const name = ['appearance', 'storage', 'update', 'about'].includes(panel) ? panel : 'appearance';
@@ -2808,13 +2818,79 @@ function hideStorageWarning() {
   showStorageWarning('');
 }
 
+function rollbackPhaseLabel(progress) {
+  const labels = {
+    prepare: '正在准备下载',
+    download: '正在下载安装包',
+    verify: '正在校验 SHA-256',
+    extract: '正在解压安装包',
+    ready: '下载完成，准备切换',
+    restart: '正在重启并切换版本',
+    error: '回滚失败'
+  };
+  return labels[progress && progress.phase] || '正在处理';
+}
+
+function formatRollbackBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return '0 MB';
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${Math.round(value)} B`;
+}
+
+function updateRollbackProgressUI(progress) {
+  const box = $('rollbackProgress');
+  if (!box || !progress) return;
+  box.classList.remove('hidden');
+  box.dataset.phase = progress.phase || '';
+  box.classList.toggle('is-error', progress.phase === 'error');
+  const percent = Math.max(0, Math.min(100, Math.round(Number(progress.percent) || 0)));
+  $('rollbackProgressTitle').textContent = `${rollbackPhaseLabel(progress)} · ${progress.label || progress.version || '版本切换'}`;
+  $('rollbackProgressPercent').textContent = `${percent}%`;
+  $('rollbackProgressBar').style.width = `${percent}%`;
+  let detail = '';
+  if (progress.phase === 'download' && progress.total && progress.bytes != null) {
+    detail = `${formatRollbackBytes(progress.bytes)} / ${formatRollbackBytes(progress.total)} · 来自 GitHub 已发布版本`;
+  } else if (progress.phase === 'error') {
+    detail = progress.error || '请稍后重试。';
+  } else if (progress.phase === 'verify') {
+    detail = '正在核对文件完整性…';
+  } else if (progress.phase === 'extract') {
+    detail = '正在准备要切换到的版本…';
+  } else if (progress.phase === 'ready' || progress.phase === 'restart') {
+    detail = '应用即将关闭并自动重新打开所选版本，预设和设置会保留。';
+  } else {
+    detail = '从 GitHub 获取已发布版本…';
+  }
+  $('rollbackProgressDetail').textContent = detail;
+}
+
+function hideRollbackProgress() {
+  const box = $('rollbackProgress');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.classList.remove('is-error');
+  box.dataset.phase = '';
+  if ($('rollbackProgressBar')) $('rollbackProgressBar').style.width = '0%';
+}
+
+function handleRollbackProgress(progress) {
+  if (!rollbackState.busy || !progress) return;
+  rollbackState.progress = { ...(rollbackState.progress || {}), ...progress };
+  updateRollbackProgressUI(rollbackState.progress);
+  if (progress.phase !== 'error' && progress.label) {
+    $('rollbackStatus').textContent = `${progress.label} · ${rollbackPhaseLabel(progress)}`;
+  }
+}
+
 function rollbackEntryIsCurrent(entry) {
   if (!entry) return false;
   if (entry.version === BUILD_VERSION) return true;
   // A beta build has its own build version (0.7.2) while package.json stays
   // at the stable release number (0.1.0). Only a non-beta build should treat
   // that stable package version as the currently running version.
-  return BUILD_CHANNEL !== 'beta'
+  return !['beta', 'alpha'].includes(BUILD_CHANNEL)
     && Boolean(currentAppInfo && entry.version === currentAppInfo.version);
 }
 
@@ -2825,7 +2901,7 @@ function renderRollbacks() {
     const empty = document.createElement('div');
     empty.className = 'rollback-empty';
     empty.textContent =
-      '暂无可回滚的旧版本。把旧版便携包解压到回滚文件夹后，点「刷新列表」即可看到。';
+      '暂无可回滚的已发布版本。点「刷新列表」从 GitHub 重新读取。';
     list.appendChild(empty);
     return;
   }
@@ -2845,7 +2921,7 @@ function renderRollbacks() {
     }
     const sub = document.createElement('div');
     sub.className = 'rollback-sub';
-    sub.textContent = `版本 ${entry.version} · 关闭当前版本并从本机启动这一版`;
+    sub.textContent = `版本 ${entry.version} · 从 GitHub 下载并切换到这一版，保留你的预设与设置`;
     info.append(title, sub);
     const action = document.createElement('button');
     action.type = 'button';
@@ -2859,30 +2935,43 @@ function renderRollbacks() {
   }
 }
 
-async function refreshRollbacks() {
+async function refreshRollbacks(force = false) {
   const status = $('rollbackStatus');
   if (!status) return;
   if (!window.api || typeof window.api.listRollbacks !== 'function') {
     rollbackState.versions = [];
     rollbackState.loaded = true;
     renderRollbacks();
-    status.textContent = '当前版本不支持回滚到旧版本。';
+    status.textContent = '当前版本不支持回滚到已发布版本。';
     return;
   }
-  status.textContent = '正在读取旧版本…';
+  if (rollbackState.busy) return;
+  rollbackState.progress = null;
+  hideRollbackProgress();
+  status.textContent = force ? '正在从 GitHub 刷新已发布版本…' : '正在从 GitHub 读取已发布版本…';
   try {
-    const result = await window.api.listRollbacks();
+    const result = await window.api.listRollbacks({
+      currentRelease: currentReleaseTag(),
+      force: force === true
+    });
+    if (result && result.ok === false) {
+      rollbackState.versions = [];
+      rollbackState.loaded = true;
+      renderRollbacks();
+      status.textContent = result.error || '暂时无法读取 GitHub 已发布版本。';
+      return;
+    }
     rollbackState.versions = (result && result.versions) || [];
     rollbackState.loaded = true;
     renderRollbacks();
     status.textContent = rollbackState.versions.length
-      ? `找到 ${rollbackState.versions.length} 个可回滚的本机旧版本。`
-      : '未发现可回滚的旧版本。';
+      ? `找到 ${rollbackState.versions.length} 个 GitHub 已发布版本。`
+      : '没有找到其他已发布版本。';
   } catch (error) {
     rollbackState.versions = [];
     rollbackState.loaded = true;
     renderRollbacks();
-    status.textContent = '暂时无法读取旧版本：' + (error?.message || error || '未知错误');
+    status.textContent = '暂时无法读取 GitHub 已发布版本：' + (error?.message || error || '未知错误');
   }
 }
 
@@ -2941,35 +3030,62 @@ async function confirmRollbackFromModal() {
     return;
   }
   const suppressUpdatePrompts = $('rollbackModalSuppress').checked === true;
+  const entry = rollbackState.versions.find((item) => item.version === version);
+  const label = (entry && entry.label) || `版本 ${version}`;
   rollbackState.busy = true;
-  const confirmBtn = $('rollbackModalConfirmBtn');
-  confirmBtn.disabled = true;
-  confirmBtn.textContent = '正在切换…';
+  rollbackState.progress = {
+    phase: 'prepare',
+    percent: 1,
+    version,
+    label
+  };
   showRollbackModalError('');
-  $('rollbackStatus').textContent = `正在启动版本 ${version}…`;
+  closeRollbackModal(true);
+  renderRollbacks();
+  if ($('rollbackRefreshBtn')) $('rollbackRefreshBtn').disabled = true;
+  updateRollbackProgressUI(rollbackState.progress);
+  $('rollbackStatus').textContent = `${label} · 正在准备下载…`;
   try {
-    const result = await window.api.startRollback({ version, suppressUpdatePrompts });
+    const result = await window.api.startRollback({
+      version,
+      suppressUpdatePrompts,
+      currentRelease: currentReleaseTag()
+    });
     if (!result || !result.ok) {
       rollbackState.busy = false;
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = '回滚到此版本';
       const message = (result && result.error) || '回滚启动失败，请稍后重试。';
-      closeRollbackModal(true);
+      rollbackState.progress = { phase: 'error', percent: 0, version, label, error: message };
+      updateRollbackProgressUI(rollbackState.progress);
+      if ($('rollbackRefreshBtn')) $('rollbackRefreshBtn').disabled = false;
+      renderRollbacks();
       $('rollbackStatus').textContent = message;
       return;
     }
     settingsState.suppressUpdatePrompts = result.suppressUpdatePrompts === true ? true : suppressUpdatePrompts;
-    const label = result.label || `版本 ${version}`;
-    $('rollbackStatus').textContent = `已启动 ${label}，当前窗口即将退出。`;
-    showToast(`已启动 ${label}，当前窗口即将退出。`, 'success', 3200);
-    closeRollbackModal(true);
-    refreshRollbacks();
+    const resultLabel = result.label || label;
+    rollbackState.progress = {
+      ...(rollbackState.progress || {}),
+      phase: 'restart',
+      percent: 96,
+      version,
+      label: resultLabel
+    };
+    updateRollbackProgressUI(rollbackState.progress);
+    $('rollbackStatus').textContent = `${resultLabel} 已下载并校验完成，正在重启并切换版本…`;
+    showToast(`${resultLabel} 已准备完成，正在重新打开应用…`, 'success', 3000);
   } catch (error) {
     rollbackState.busy = false;
-    confirmBtn.disabled = false;
-    confirmBtn.textContent = '回滚到此版本';
+    rollbackState.progress = {
+      phase: 'error',
+      percent: 0,
+      version,
+      label,
+      error: String((error && error.message) || error || '未知错误')
+    };
+    updateRollbackProgressUI(rollbackState.progress);
+    if ($('rollbackRefreshBtn')) $('rollbackRefreshBtn').disabled = false;
+    renderRollbacks();
     const message = '回滚启动失败：' + (error?.message || error || '未知错误');
-    closeRollbackModal(true);
     $('rollbackStatus').textContent = message;
   }
 }
@@ -3175,7 +3291,10 @@ async function checkForUpdatesNow(silent) {
       ]);
       result = pickBestUpdateResult([beta, stable]);
     } else {
-      const currentVersion = BUILD_CHANNEL === 'beta' ? BUILD_VERSION : undefined;
+      const currentVersion =
+        BUILD_CHANNEL === 'beta' || BUILD_CHANNEL === 'alpha'
+          ? BUILD_VERSION
+          : undefined;
       result = await api.checkUpdate(BUILD_CHANNEL, currentVersion);
     }
     if (!result.ok || result.offline) {
@@ -3199,7 +3318,7 @@ async function checkForUpdatesNow(silent) {
 }
 
 function normalizeVersionParts(value) {
-  const text = String(value || '').trim().replace(/^v/i, '');
+  const text = String(value || '').trim().replace(/^[vab](?=\d)/i, '');
   const match = text.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/);
   if (!match) return null;
   return {
@@ -3960,8 +4079,10 @@ function wireEvents() {
     }
   });
   $('checkUpdateBtn').addEventListener('click', () => checkForUpdatesNow(false));
-  $('rollbackOpenFolderBtn').addEventListener('click', openRollbackFolder);
-  $('rollbackRefreshBtn').addEventListener('click', refreshRollbacks);
+  $('rollbackRefreshBtn').addEventListener('click', () => refreshRollbacks(true));
+  if (typeof window.api.onRollbackProgress === 'function') {
+    window.api.onRollbackProgress(handleRollbackProgress);
+  }
   $('rollbackModalCloseBtn').addEventListener('click', () => closeRollbackModal());
   $('rollbackModalCancelBtn').addEventListener('click', () => closeRollbackModal());
   $('rollbackModalConfirmBtn').addEventListener('click', confirmRollbackFromModal);
@@ -4345,8 +4466,12 @@ async function boot() {
   try {
     const info = await window.api.appInfo();
     currentAppInfo = info;
-    // Keep the stable 0.1.0 version in the footer but surface the beta channel too.
-    $('appVersion').textContent = `正式版 ${info.version} · Beta ${BUILD_VERSION}`;
+    // Keep the stable 0.1.0 version in the footer and show this build's
+    // prefixed release label (b0.7.4 beta / a0.7.3 alpha).
+    $('appVersion').textContent = `正式版 ${info.version} · ${BUILD_VERSION}`;
+    document.title = `ADI Silhouette ${BUILD_VERSION}`;
+    if ($('updateChannelChip')) $('updateChannelChip').textContent = BUILD_VERSION;
+    if ($('aboutBetaChip')) $('aboutBetaChip').textContent = BUILD_VERSION;
     refreshUninstallEntry(info);
     refreshRollbacks();
   } catch (error) {

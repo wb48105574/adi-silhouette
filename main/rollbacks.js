@@ -25,9 +25,13 @@ function ensureRollbackRoot() {
 
 function versionLabel(version) {
   const raw = String(version || '');
+  if (/^[ab]\d+\.\d+\.\d+/i.test(raw)) return raw.toLowerCase();
   const isBeta = /(?:^|[-_.])beta\d*(?:$|[-_.])/i.test(raw);
-  const clean = raw.replace(/[-_.]?beta\d*.*$/i, '') || raw;
-  return isBeta ? `Beta ${clean}` : `正式版 ${clean}`;
+  const isAlpha = /(?:^|[-_.])alpha\d*(?:$|[-_.])/i.test(raw);
+  const clean = raw.replace(/[-_.]?(?:beta|alpha)\d*.*$/i, '') || raw;
+  if (isBeta) return `b${clean}`;
+  if (isAlpha) return `a${clean}`;
+  return `正式版 ${clean}`;
 }
 
 function normalizeRollbackVersion(value) {

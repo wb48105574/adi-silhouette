@@ -6,8 +6,10 @@ const https = require('https');
 // never blocks it and no token/secret can leak into the page.
 //
 // Channel semantics:
-//   - stable: compare against non-prerelease stable tags (x.y.z).
-//   - beta:   compare against tags carrying a beta channel (x.y.z-beta...).
+//   - stable: compare against non-prerelease stable tags (v0.1.0)
+//   - beta:   compare against b-prefixed beta releases (b0.7.4)
+//   - alpha:  a-prefixed releases (a0.7.3); not offered as automatic beta updates
+// Legacy v0.7.3-beta tags remain readable as beta releases.
 // Both channels share the same generic result copy so manual checks read
 // naturally regardless of channel.
 
@@ -16,8 +18,10 @@ const REQUEST_TIMEOUT_MS = 8000;
 const FALLBACK_PUBLISHED_VERSIONS = ['0.1.0'];
 
 function compareVersions(a, b) {
-  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  const strip = (value) =>
+    String(value || '').trim().replace(/^[vab](?=\d)/i, '').replace(/[-+].*$/, '');
+  const pa = strip(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = strip(b).split('.').map((n) => parseInt(n, 10) || 0);
   const length = Math.max(pa.length, pb.length);
   for (let i = 0; i < length; i += 1) {
     const na = pa[i] || 0;
@@ -29,7 +33,7 @@ function compareVersions(a, b) {
 }
 
 function normalizeVersion(value) {
-  const raw = String(value || '').trim().replace(/^v/i, '');
+  const raw = String(value || '').trim().replace(/^[vab](?=\d)/i, '');
   const match = /^(\d+(?:\.\d+){1,3})(?:[-+].*)?$/.exec(raw);
   return match ? match[1] : '';
 }
@@ -62,11 +66,32 @@ function fetchJson(url, timeoutMs) {
   });
 }
 
-// Parse a "0.7.0-beta" style channel tag into a comparable { version, channel }.
+// Parse a version tag into { version, channel, label }.
+// Current naming: b0.7.4 (beta), a0.7.3 (alpha), v0.1.0 (stable).
+// Legacy v0.7.3-beta / v0.7.3-alpha tags are accepted and displayed in the
+// short prefixed form (b0.7.3 / a0.7.3).
 function parseTag(tag) {
-  const match = /^v?(\d+\.\d+\.\d+)(?:-(.+))?$/.exec(String(tag || ''));
+  const raw = String(tag || '').trim();
+  const prefixed = /^([ab])(\d+\.\d+\.\d+)(?:[-+].*)?$/i.exec(raw);
+  if (prefixed) {
+    const prefix = prefixed[1].toLowerCase();
+    return {
+      version: prefixed[2],
+      channel: prefix === 'b' ? 'beta' : 'alpha',
+      label: prefix + prefixed[2]
+    };
+  }
+  const match = /^v?(\d+\.\d+\.\d+)(?:-(.+))?$/i.exec(raw);
   if (!match) return null;
-  return { version: match[1], channel: match[2] || 'stable' };
+  const suffix = match[2] || '';
+  let channel = 'stable';
+  if (/^beta(?:$|[.-])/i.test(suffix)) channel = 'beta';
+  else if (/^alpha(?:$|[.-])/i.test(suffix)) channel = 'alpha';
+  else if (suffix) channel = suffix.toLowerCase();
+  const label = channel === 'beta'
+    ? `b${match[1]}`
+    : (channel === 'alpha' ? `a${match[1]}` : match[1]);
+  return { version: match[1], channel, label };
 }
 
 function publishedVersionFromRelease(release) {
@@ -99,6 +124,15 @@ async function fetchPublishedReleaseVersions(options) {
   return listPublishedVersionsFromReleases(releases);
 }
 
+async function fetchPublishedReleases(options) {
+  const timeoutMs =
+    options && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+      ? options.timeoutMs
+      : REQUEST_TIMEOUT_MS;
+  const releases = await fetchJson(GITHUB_RELEASES_URL, timeoutMs);
+  return Array.isArray(releases) ? releases : [];
+}
+
 async function checkForUpdates(currentVersion, channel) {
   const releases = await fetchJson(GITHUB_RELEASES_URL, REQUEST_TIMEOUT_MS);
   const list = Array.isArray(releases) ? releases : [];
@@ -108,7 +142,9 @@ async function checkForUpdates(currentVersion, channel) {
     const betaReleases = list
       .map((release) => {
         const tag = parseTag(release.tag_name);
-        return tag && tag.channel === 'beta' && !release.draft ? tag : null;
+        return tag && tag.channel === 'beta' && !release.draft
+          ? { ...tag, release }
+          : null;
       })
       .filter(Boolean);
     if (betaReleases.length === 0) {
@@ -122,17 +158,19 @@ async function checkForUpdates(currentVersion, channel) {
       };
     }
     betaReleases.sort((a, b) => compareVersions(b.version, a.version));
-    const latest = betaReleases[0].version;
+    const best = betaReleases[0];
+    const latest = best.version;
+    const display = best.label || latest;
     return {
       ok: true,
       upToDate: compareVersions(currentVersion, latest) >= 0,
       found: true,
       version: currentVersion,
-      latest,
-      latestVersion: latest,
+      latest: display,
+      latestVersion: display,
       message: compareVersions(currentVersion, latest) >= 0
         ? '已是最新发布版本。'
-        : `发现新版本 ${latest}。`
+        : `发现新版本 ${display}。`
     };
   }
 
@@ -168,9 +206,11 @@ async function checkForUpdates(currentVersion, channel) {
 module.exports = {
   checkForUpdates,
   compareVersions,
+  fetchPublishedReleases,
   fetchPublishedReleaseVersions,
   listPublishedVersionsFromReleases,
   normalizeVersion,
+  parseTag,
   publishedVersionFromRelease,
   FALLBACK_PUBLISHED_VERSIONS
 };

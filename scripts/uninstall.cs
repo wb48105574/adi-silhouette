@@ -73,6 +73,26 @@ internal static class UninstallCore
         get { return AppDomain.CurrentDomain.BaseDirectory; }
     }
 
+    // Keep the uninstaller in step with the release that installed it. The
+    // version label (b0.7.4 / a0.7.3) lives in version.txt next to the app.
+    public static string DisplayName
+    {
+        get
+        {
+            try
+            {
+                string file = Path.Combine(InstallDirectory, "version.txt");
+                if (File.Exists(file))
+                {
+                    string version = File.ReadAllText(file).Trim();
+                    if (version.Length > 0) return "ADI Silhouette " + version;
+                }
+            }
+            catch { }
+            return "ADI Silhouette";
+        }
+    }
+
     public static string UserDataDirectory
     {
         get
@@ -281,7 +301,7 @@ internal sealed class UninstallForm : Form
     public UninstallForm(UninstallOptions options)
     {
         this.options = options;
-        Text = "卸载 ADI Silhouette";
+        Text = "卸载 " + UninstallCore.DisplayName;
         ClientSize = new Size(480, options.FromApp ? 182 : 252);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = SystemColors.Control;
@@ -297,7 +317,7 @@ internal sealed class UninstallForm : Form
         Controls.Add(headerPanel);
 
         Label brand = new Label();
-        brand.Text = "卸载 ADI Silhouette";
+        brand.Text = "卸载 " + UninstallCore.DisplayName;
         brand.Font = new Font("Microsoft YaHei UI", 12.5f, FontStyle.Bold);
         brand.ForeColor = SystemColors.ControlText;
         brand.BackColor = Color.White;

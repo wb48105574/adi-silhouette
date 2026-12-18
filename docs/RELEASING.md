@@ -1,5 +1,11 @@
 # 发布流程
 
+## 版本前缀
+
+- 正式版：`v` + 数字版本（如 `v0.1.0`），资产名固定为 `adi-silhouette-portable.7z`、`ADI-Silhouette-Setup.exe`、`SHA256SUMS.txt`。
+- Alpha：`a` + 数字版本（旧 Beta 0.7.3 已更名为 `a0.7.3`）；Beta：`b` + 数字版本（当前 `b0.7.4`）。测试版 Release 打 prerelease 标记，资产名带同一前缀，如 `adi-silhouette-b0.7.4-portable.7z`、`ADI-Silhouette-Setup-b0.7.4.exe`、`SHA256SUMS-b0.7.4.txt`。
+- 软件内页脚/版本、安装引导标题与内置文件名、卸载器显示的版本和 `version.txt` 必须使用同一个前缀标识。更新检查的 Beta 通道只提供 `b` 版本；Alpha 和正式版仍可作为旧版本回滚目标。
+
 每个正式版 Release 只保留三个固定名称的资产：
 
 | 资产 | 用途 |
@@ -36,7 +42,7 @@ GitHub 对单个 Release 资产有 2 GiB 限制，但国内访问 `release-asset
 ## 发布前验证
 
 - 用 `resources\\7zr.exe x -y release\\adi-silhouette-portable.7z`（或 7-Zip / Bandizip）解压，确认 `ADISilhouette/version.txt` 是正式版本号，`renderer/app.js` 没有 Beta 功能开关。
-- Beta 0.7.3 的安装引导内置 `resources\\7zr.exe`（7-Zip 26.04）作为 `7zr.exe` 资源用于解压，不再依赖 Windows 自带 `tar.exe` 的 LZMA 支持；修改安装器源码后必须仍带 `/resource:resources\\7zr.exe,7zr.exe` 编译。
+- 测试版的安装引导内置 `resources\\7zr.exe`（7-Zip 26.04）作为 `7zr.exe` 资源用于解压，不再依赖 Windows 自带 `tar.exe` 的 LZMA 支持；修改安装器源码后必须仍带 `/resource:resources\\7zr.exe,7zr.exe` 编译。
 - 安装引导支持 `/silent`、`/base:<url>`、`/payload:<name>`、`/checksums:<name>`、`/dir:<path>`、`/no-shortcut`、`/launch`、`/no-launch`、`/local`；`/local` 才使用同目录的 7z 与校验文件，默认始终从 GitHub 发布页做分段下载。可用本地 Range HTTP 服务测试分段、续传与 SHA-256 校验。
 - 安装向导应显示「下载并安装到」「创建桌面快捷方式」（默认勾选）和「安装完成后打开 ADI Silhouette」（默认勾选）三项；选择已有其他文件的目录时必须拒绝覆盖，不能删除用户文件。
 - 安装完成后不应弹出独立完成 MessageBox；原窗口应显示「安装完成。」与「确定」按钮。点击「确定」才关闭窗口：若勾选「安装完成后打开 ADI Silhouette」，此时才启动软件；未勾选则直接关闭、不启动。未点击确定直接关闭窗口时不应启动软件。

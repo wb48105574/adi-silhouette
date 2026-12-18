@@ -505,7 +505,7 @@
         <div class="status-right">
           <span id="formatHint">默认导出：MOV / QTRLE + Alpha</span>
           <span class="status-sep"></span>
-          <span id="appVersion">正式版 0.1.0 · Beta 0.7.3</span>
+          <span id="appVersion">正式版 0.1.0 · b0.7.4</span>
         </div>
       </footer>
     </div>
@@ -856,7 +856,7 @@
                   <div class="settings-row-sub">当前运行通道与版本号。</div>
                 </div>
                 <div class="settings-row-controls">
-                  <span class="chip chip-accent" id="updateChannelChip">Beta 0.7.3</span>
+                  <span class="chip chip-accent" id="updateChannelChip">b0.7.4</span>
                 </div>
               </div>
               <div class="settings-row">
@@ -882,15 +882,22 @@
               </div>
               <div class="settings-row">
                 <div class="settings-row-copy">
-                  <div class="settings-row-title">旧版本回滚</div>
-                  <div class="settings-row-sub">从本机离线缓存启动旧版本。先下载旧版便携包并解压到回滚文件夹，回滚不需要联网。</div>
+                  <div class="settings-row-title">已发布版本回滚</div>
+                  <div class="settings-row-sub">从 GitHub 上已经发布的正式版、Alpha a 与 Beta b 中选择旧版本。点击后会直接下载、校验并切换到所选版本，不显示下载器或卸载器窗口；进度显示在这里，预设与设置会保留。</div>
                 </div>
                 <div class="settings-row-controls">
                   <button id="rollbackRefreshBtn" class="btn btn-ghost" type="button">刷新列表</button>
-                  <button id="rollbackOpenFolderBtn" class="btn btn-soft" type="button">打开回滚文件夹</button>
                 </div>
               </div>
               <div id="rollbackList" class="rollback-list" aria-live="polite"></div>
+              <div id="rollbackProgress" class="rollback-progress hidden" role="status" aria-live="polite">
+                <div class="rollback-progress-head">
+                  <div id="rollbackProgressTitle" class="rollback-progress-title">正在准备下载</div>
+                  <div id="rollbackProgressPercent" class="rollback-progress-percent">0%</div>
+                </div>
+                <div class="rollback-progress-track"><div id="rollbackProgressBar" class="rollback-progress-bar"></div></div>
+                <div id="rollbackProgressDetail" class="rollback-progress-detail"></div>
+              </div>
               <div id="rollbackStatus" class="settings-row-sub rollback-status" role="status">正在读取旧版本…</div>
             </section>
 
@@ -901,7 +908,7 @@
                 <div class="about-tagline">音频频谱可视化 · 透明视频导出</div>
                 <div class="about-chips">
                   <span class="chip">正式版 0.1.0</span>
-                  <span class="chip chip-accent" id="aboutBetaChip">Beta 0.7.3</span>
+                  <span class="chip chip-accent" id="aboutBetaChip">b0.7.4</span>
                 </div>
                 <a id="githubLink" class="btn btn-soft about-link" href="#" type="button">
                   <span class="btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg></span>
@@ -937,7 +944,7 @@
           </button>
         </div>
         <div class="modal-body">
-          <p class="uninstall-lead" id="rollbackModalImpact">不会下载任何文件；不会覆盖或删除你的预设、设置与导出记录，之后可重新安装新版本恢复。</p>
+          <p class="uninstall-lead" id="rollbackModalImpact">将从 GitHub 下载这个已发布版本并替换当前程序；下载与解压进度会直接显示在设置页，不弹出下载器或卸载器窗口。不会覆盖或删除你的预设、设置与导出记录。</p>
           <label class="toggle-row compact rollback-suppress-row" for="rollbackModalSuppress">
             <input id="rollbackModalSuppress" type="checkbox" checked />
             <span class="toggle-track"><span></span></span>

@@ -20,6 +20,12 @@ const {
   findRollback,
   rollbackRoot
 } = require('./main/rollbacks');
+const {
+  fetchRollbackCandidates,
+  prepareRelease,
+  launchRollbackSwap,
+  rollbackStagingBase
+} = require('./main/online-rollback');
 
 const APP_NAME = 'ADI Silhouette';
 const LEGACY_APP_NAME = 'Spectrum Studio';
@@ -59,6 +65,9 @@ let closeChoiceResolver = null;
 let publishedRollbackVersionsCache = null;
 let publishedRollbackVersionsCacheAt = 0;
 const PUBLISHED_ROLLBACK_CACHE_TTL_MS = 5 * 60 * 1000;
+let rollbackJob = null;
+let rollbackListCache = null;
+const ROLLBACK_LIST_CACHE_TTL_MS = 60 * 1000;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -615,17 +624,33 @@ function retargetRollbackShortcuts(entry) {
   return updated;
 }
 
-ipcMain.handle('rollback:list', async () => {
-  const published = await getPublishedRollbackVersions();
-  const versions = listPublishedRollbacks(published.versions);
-  return {
-    ok: true,
-    versions,
-    root: rollbackRoot(),
-    publishedVersions: published.versions,
-    source: published.source,
-    offline: published.offline === true
-  };
+function normalizeReleaseSelector(value) {
+  return String(value || '').trim().replace(/^v/i, '');
+}
+
+ipcMain.handle('rollback:list', async (_event, options) => {
+  const currentRelease =
+    normalizeReleaseSelector(options && options.currentRelease) || app.getVersion();
+  const force = !!(options && options.force);
+  if (
+    !force &&
+    rollbackListCache &&
+    rollbackListCache.currentRelease === currentRelease &&
+    Date.now() - rollbackListCache.at < ROLLBACK_LIST_CACHE_TTL_MS
+  ) {
+    return { ok: true, versions: rollbackListCache.versions, source: 'cache' };
+  }
+  try {
+    const versions = await fetchRollbackCandidates(currentRelease, { timeoutMs: 8000 });
+    rollbackListCache = { currentRelease, at: Date.now(), versions };
+    return { ok: true, versions, source: 'github' };
+  } catch (error) {
+    return {
+      ok: false,
+      versions: [],
+      error: '无法读取 GitHub 发布版本：' + String((error && error.message) || error || '网络错误')
+    };
+  }
 });
 
 ipcMain.handle('rollback:openFolder', async () => {
@@ -638,46 +663,100 @@ ipcMain.handle('rollback:openFolder', async () => {
 });
 
 ipcMain.handle('rollback:start', async (_event, payload) => {
+  if (rollbackJob) {
+    return { ok: false, error: '已有回滚任务正在进行，请稍候。' };
+  }
   const requestedVersion = typeof payload === 'string'
     ? payload
     : (payload && typeof payload.version === 'string' ? payload.version : '');
   const suppressUpdatePrompts = !!(payload && typeof payload === 'object' && payload.suppressUpdatePrompts === true);
-  const published = await getPublishedRollbackVersions();
-  const entry = findRollback(requestedVersion, published.versions);
-  if (!entry) {
-    return { ok: false, error: '未找到这个可回滚的已发布版本。请确认回滚文件夹里有对应版本。' };
+  const currentRelease =
+    normalizeReleaseSelector(payload && payload.currentRelease) || app.getVersion();
+  if (!requestedVersion) {
+    return { ok: false, error: '没有选择要回滚的版本。' };
   }
-  if (path.resolve(entry.executable).toLowerCase() === path.resolve(process.execPath).toLowerCase()) {
+  if (normalizeReleaseSelector(requestedVersion).toLowerCase() === normalizeReleaseSelector(currentRelease).toLowerCase()) {
     return { ok: false, error: '这个版本就是当前正在运行的版本，无需回滚。' };
   }
-  // Persist rollback-choice setting before launching old build (confirm path only).
-  const settings = loadSettings();
-  settings.suppressUpdatePrompts = suppressUpdatePrompts;
-  saveSettings(settings);
+  let candidates;
   try {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(entry.executable, [], {
-      detached: true,
-      stdio: 'ignore',
-      cwd: path.dirname(entry.executable),
-      env
-    });
-    child.unref();
+    candidates = await fetchRollbackCandidates(currentRelease, { timeoutMs: 10000 });
   } catch (error) {
-    return { ok: false, error: '无法启动旧版本：' + String((error && error.message) || error) };
+    return { ok: false, error: '无法读取 GitHub 发布版本：' + String((error && error.message) || error) };
   }
-  const shortcutsUpdated = retargetRollbackShortcuts(entry);
-  isQuitting = true;
-  setTimeout(() => app.quit(), 450);
-  return {
-    ok: true,
-    version: entry.version,
-    label: entry.label,
-    executable: entry.executable,
-    shortcutsUpdated,
-    suppressUpdatePrompts
+  const wanted = normalizeReleaseSelector(requestedVersion).toLowerCase();
+  const entry = candidates.find((item) => normalizeReleaseSelector(item.version).toLowerCase() === wanted);
+  if (!entry) {
+    return { ok: false, error: '这个版本不在 GitHub 已发布版本列表中，可能已被移除或尚未发布。' };
+  }
+  if (!entry.sha256) {
+    return { ok: false, error: 'GitHub 未提供该版本的 SHA-256 校验信息，无法安全回滚。' };
+  }
+  const exeDir = path.dirname(process.execPath);
+  try {
+    fs.accessSync(path.dirname(exeDir), fs.constants.W_OK);
+    fs.accessSync(exeDir, fs.constants.W_OK);
+  } catch (_error) {
+    return { ok: false, error: '当前程序目录不可写，无法自动回滚。请把应用安装在可写位置后重试。' };
+  }
+  const jobId = 'rb-' + Date.now() + '-' + Math.random().toString(16).slice(2, 8);
+  const jobRoot = path.join(rollbackStagingBase(), jobId);
+  const logPath = path.join(path.dirname(rollbackStagingBase()), 'rollback.log');
+  rollbackJob = { jobId, root: jobRoot };
+  const sendProgress = (progress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('rollback:progress', Object.assign({
+        jobId,
+        version: entry.version,
+        label: entry.label
+      }, progress));
+    }
   };
+  sendProgress({ phase: 'prepare', percent: 1, label: entry.label });
+  try {
+    const sevenZipCandidates = [
+      path.join(process.resourcesPath || '', '7zr.exe'),
+      path.join(__dirname, 'resources', '7zr.exe')
+    ];
+    const sevenZipPath = sevenZipCandidates.find((candidate) => fs.existsSync(candidate)) || sevenZipCandidates[0];
+    const prepared = await prepareRelease(entry, {
+      jobRoot,
+      sevenZipPath,
+      onProgress: (progress) => sendProgress(progress)
+    });
+    const settings = loadSettings();
+    settings.suppressUpdatePrompts = suppressUpdatePrompts;
+    saveSettings(settings);
+    sendProgress({ phase: 'ready', percent: 95, label: entry.label });
+    await launchRollbackSwap({
+      appDir: exeDir,
+      stageAppDir: prepared.appDir,
+      jobRoot: prepared.jobRoot,
+      currentPid: process.pid,
+      wasInstalled: detectInstallMode() === 'installed',
+      displayVersion: entry.version,
+      logPath
+    });
+    sendProgress({ phase: 'restart', percent: 96, label: entry.label });
+    isQuitting = true;
+    setTimeout(() => app.quit(), 1200);
+    return {
+      ok: true,
+      version: entry.version,
+      label: entry.label,
+      suppressUpdatePrompts
+    };
+  } catch (error) {
+    rollbackJob = null;
+    try {
+      fs.rmSync(jobRoot, { recursive: true, force: true });
+    } catch (_error) {
+      // The temporary job is best-effort cleanup; the user-facing error matters.
+    }
+    const message = String((error && error.message) || error);
+    sendProgress({ phase: 'error', percent: 0, error: message });
+    return { ok: false, error: '回滚失败：' + message };
+  }
 });
 
 ipcMain.handle('uninstall:start', async (_event, options) => {
