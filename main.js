@@ -26,6 +26,10 @@ const {
   launchRollbackSwap,
   rollbackStagingBase
 } = require('./main/online-rollback');
+const {
+  downloadUpdateInstaller,
+  validateInstallerInfo
+} = require('./main/update-installer');
 
 const APP_NAME = 'ADI Silhouette';
 const LEGACY_APP_NAME = 'Spectrum Studio';
@@ -66,6 +70,7 @@ let publishedRollbackVersionsCache = null;
 let publishedRollbackVersionsCacheAt = 0;
 const PUBLISHED_ROLLBACK_CACHE_TTL_MS = 5 * 60 * 1000;
 let rollbackJob = null;
+let updateInstallerJob = null;
 let rollbackListCache = null;
 const ROLLBACK_LIST_CACHE_TTL_MS = 60 * 1000;
 
@@ -486,11 +491,14 @@ ipcMain.handle('shell:openExternal', async (_event, url) => {
 });
 
 ipcMain.handle('update:check', async (_event, channel, version) => {
-  const effectiveChannel = channel === 'beta' ? 'beta' : 'stable';
+  // Alpha builds are pre-release too: they should still see newer Beta builds.
+  // Stable (0.1.x) keeps comparing only against stable releases.
+  const wantsBeta = channel === 'beta' || channel === 'alpha';
+  const effectiveChannel = wantsBeta ? 'beta' : 'stable';
   // Renderer may pass build version for beta-channel comparisons; stable uses
   // app version. Message copy is generic in update-check.
   const currentVersion =
-    effectiveChannel === 'beta' && typeof version === 'string' && version
+    wantsBeta && typeof version === 'string' && version
       ? version
       : app.getVersion();
   try {
@@ -504,6 +512,71 @@ ipcMain.handle('update:check', async (_event, channel, version) => {
       channel: effectiveChannel,
       message: '当前无法检查更新，请稍后再试。'
     };
+  }
+});
+
+// Updating is handled inside the app: download the small official Setup
+// downloader, show its progress in the in-app modal, then launch it. The user
+// never has to visit GitHub or handle a browser download themselves.
+ipcMain.handle('update:downloadInstaller', async (_event, payload) => {
+  if (updateInstallerJob) {
+    return { ok: false, error: '已有一个新版本下载任务正在进行。' };
+  }
+  if (exportBusy) {
+    return { ok: false, error: '正在导出视频，请完成后再下载新版本。' };
+  }
+  const version = String(payload && payload.version || '').trim();
+  const controller = new AbortController();
+  try {
+    const safe = validateInstallerInfo(payload && payload.installer);
+    const job = { controller };
+    updateInstallerJob = job;
+    const sendProgress = (progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update:installer-progress', {
+          ...progress,
+          version
+        });
+      }
+    };
+    const result = await downloadUpdateInstaller(safe, {
+      version: version || 'latest',
+      directory: path.join(app.getPath('temp'), 'ADISilhouetteUpdate'),
+      signal: controller.signal,
+      onProgress: sendProgress
+    });
+    if (controller.signal.aborted) {
+      return { ok: false, cancelled: true, error: '已取消下载新版下载器。' };
+    }
+    const openError = await shell.openPath(result.path);
+    if (openError) {
+      return { ok: false, error: '无法启动新版下载器：' + openError };
+    }
+    isQuitting = true;
+    setTimeout(() => app.quit(), 1200);
+    return { ok: true, path: result.path };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      return { ok: false, cancelled: true, error: '已取消下载新版下载器。' };
+    }
+    return {
+      ok: false,
+      error: String((error && error.message) || error || '下载新版下载器失败。')
+    };
+  } finally {
+    if (updateInstallerJob && updateInstallerJob.controller === controller) {
+      updateInstallerJob = null;
+    }
+  }
+});
+
+ipcMain.handle('update:cancelInstaller', async () => {
+  if (!updateInstallerJob) return { ok: false };
+  try {
+    updateInstallerJob.controller.abort();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error) };
   }
 });
 

@@ -1,4 +1,4 @@
-﻿// ADI Silhouette - b0.7.4 download bootstrap installer
+// ADI Silhouette - b0.7.4 download bootstrap installer
 // Small WinForms launcher: downloads the portable 7z in parallel ranges,
 // verifies its SHA-256, extracts it with the embedded 7-Zip 7zr.exe and installs it under
 // %LOCALAPPDATA%\ADISilhouette (or a user-chosen folder). The payload contains
@@ -703,10 +703,11 @@ internal sealed class InstallerCore
             }
             if (have > total) have = total;
             progress(have, total);
-            status(
-                "正在多线程下载… " +
-                (have / 1048576.0).ToString("0.0") + " / " +
-                (total / 1048576.0).ToString("0.0") + " MB");
+            // Show the numeric progress only in the detail line (the one
+            // populated by progress(have, total)); keeping a second copy in
+            // the status line can briefly disagree or fall back to an old
+            // embedded total, which looks like two different file sizes.
+            status("正在多线程下载…");
             if (!alive) break;
             CheckCancelled();
             Thread.Sleep(250);
@@ -1916,4 +1917,3 @@ internal static class Program
         return 0;
     }
 }
-

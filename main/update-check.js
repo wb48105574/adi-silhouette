@@ -206,6 +206,28 @@ async function fetchPublishedReleases(options) {
   return Array.isArray(releases) ? releases : [];
 }
 
+// The update flow downloads the small official Setup exe, never a portable
+// archive. Resolve it from the selected release and carry the size and GitHub's
+// asset digest so the downloader can verify exactly what it received.
+function installerFromRelease(release) {
+  const assets = release && Array.isArray(release.assets) ? release.assets : [];
+  const installer = assets.find((asset) =>
+    asset &&
+    !asset.draft &&
+    /^ADI-Silhouette-Setup(?:-[A-Za-z0-9._-]+)?\.exe$/i.test(String(asset.name || '')) &&
+    /^https:\/\//i.test(String(asset.browser_download_url || ''))
+  );
+  if (!installer) return null;
+  const digest = String(installer.digest || '').trim();
+  const match = /^sha256:([a-f0-9]{64})$/i.exec(digest);
+  return {
+    name: String(installer.name || ''),
+    url: String(installer.browser_download_url || ''),
+    size: Number(installer.size) || 0,
+    sha256: match ? match[1].toLowerCase() : ''
+  };
+}
+
 async function checkForUpdates(currentVersion, channel) {
   const releases = await fetchJson(GITHUB_RELEASES_URL, REQUEST_TIMEOUT_MS);
   const list = Array.isArray(releases) ? releases : [];
@@ -234,6 +256,7 @@ async function checkForUpdates(currentVersion, channel) {
     const best = betaReleases[0];
     const latest = best.version;
     const display = best.label || latest;
+    const installer = installerFromRelease(best.release);
     return {
       ok: true,
       upToDate: compareVersions(currentVersion, latest) >= 0,
@@ -241,6 +264,9 @@ async function checkForUpdates(currentVersion, channel) {
       version: currentVersion,
       latest: display,
       latestVersion: display,
+      htmlUrl: best.release.html_url || '',
+      tag: best.release.tag_name || '',
+      installer,
       message: compareVersions(currentVersion, latest) >= 0
         ? '已是最新发布版本。'
         : `发现新版本 ${display}。`
@@ -249,8 +275,12 @@ async function checkForUpdates(currentVersion, channel) {
 
   // Stable/default: newest non-draft, non-prerelease stable tag.
   const stableReleases = list
-    .map((release) => (release.prerelease || release.draft ? null : parseTag(release.tag_name)))
-    .filter((tag) => tag && tag.channel === 'stable');
+    .map((release) => {
+      if (release.prerelease || release.draft) return null;
+      const tag = parseTag(release.tag_name);
+      return tag && tag.channel === 'stable' ? { ...tag, release } : null;
+    })
+    .filter(Boolean);
   if (stableReleases.length === 0) {
     return {
       ok: true,
@@ -262,7 +292,9 @@ async function checkForUpdates(currentVersion, channel) {
     };
   }
   stableReleases.sort((a, b) => compareVersions(b.version, a.version));
-  const latest = stableReleases[0].version;
+  const best = stableReleases[0];
+  const latest = best.version;
+  const installer = installerFromRelease(best.release);
   return {
     ok: true,
     upToDate: compareVersions(currentVersion, latest) >= 0,
@@ -270,6 +302,9 @@ async function checkForUpdates(currentVersion, channel) {
     version: currentVersion,
     latest,
     latestVersion: latest,
+    htmlUrl: best.release.html_url || '',
+    tag: best.release.tag_name || '',
+    installer,
     message: compareVersions(currentVersion, latest) >= 0
       ? '已是最新发布版本。'
       : `发现新版本 ${latest}。`
@@ -280,6 +315,7 @@ module.exports = {
   checkForUpdates,
   compareVersions,
   fetchJson,
+  installerFromRelease,
   fetchPublishedReleases,
   fetchPublishedReleaseVersions,
   listPublishedVersionsFromReleases,

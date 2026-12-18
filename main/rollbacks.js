@@ -25,12 +25,15 @@ function ensureRollbackRoot() {
 
 function versionLabel(version) {
   const raw = String(version || '');
-  if (/^[ab]\d+\.\d+\.\d+/i.test(raw)) return raw.toLowerCase();
+  const prefixed = /^([ab])(\d+\.\d+\.\d+(?:[-+].*)?)$/i.exec(raw);
+  if (prefixed) {
+    return `${prefixed[1].toLowerCase() === 'a' ? 'Alpha' : 'Beta'} ${prefixed[2]}`;
+  }
   const isBeta = /(?:^|[-_.])beta\d*(?:$|[-_.])/i.test(raw);
   const isAlpha = /(?:^|[-_.])alpha\d*(?:$|[-_.])/i.test(raw);
   const clean = raw.replace(/[-_.]?(?:beta|alpha)\d*.*$/i, '') || raw;
-  if (isBeta) return `b${clean}`;
-  if (isAlpha) return `a${clean}`;
+  if (isBeta) return `Beta ${clean}`;
+  if (isAlpha) return `Alpha ${clean}`;
   return `正式版 ${clean}`;
 }
 

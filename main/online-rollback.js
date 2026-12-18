@@ -346,15 +346,28 @@ function rollbackDownloadUrls(url) {
   return ROLLBACK_MIRROR_PREFIXES.map((prefix) => prefix + canonical).concat(canonical);
 }
 
-function runCurl(curlPath, args) {
+function runCurl(curlPath, args, options) {
+  const signal = options && options.signal;
   return new Promise((resolve) => {
     let settled = false;
+    let child = null;
+    let abortListener = null;
+    const cleanup = () => {
+      if (signal && abortListener) {
+        signal.removeEventListener('abort', abortListener);
+        abortListener = null;
+      }
+    };
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      cleanup();
       resolve(result);
     };
-    let child;
+    if (signal && signal.aborted) {
+      finish({ code: -1, stdout: '', stderr: '已取消', aborted: true });
+      return;
+    }
     try {
       child = spawn(curlPath, args, {
         windowsHide: true,
@@ -363,6 +376,14 @@ function runCurl(curlPath, args) {
     } catch (error) {
       finish({ code: -1, stdout: '', stderr: String((error && error.message) || error) });
       return;
+    }
+    if (signal) {
+      abortListener = () => {
+        try {
+          if (child && !child.killed) child.kill();
+        } catch (_error) {}
+      };
+      signal.addEventListener('abort', abortListener, { once: true });
     }
     let stdout = '';
     let stderr = '';
@@ -377,10 +398,20 @@ function runCurl(curlPath, args) {
       });
     }
     child.on('error', (error) => {
-      finish({ code: -1, stdout, stderr: stderr + String((error && error.message) || error) });
+      finish({
+        code: -1,
+        stdout,
+        stderr: stderr + String((error && error.message) || error),
+        aborted: Boolean(signal && signal.aborted)
+      });
     });
     child.on('close', (code) => {
-      finish({ code: code == null ? -1 : code, stdout, stderr });
+      finish({
+        code: code == null ? -1 : code,
+        stdout,
+        stderr,
+        aborted: Boolean(signal && signal.aborted)
+      });
     });
   });
 }
@@ -394,10 +425,11 @@ async function probeCurlRangeSource(curlPath, url) {
   return result.code === 0 && result.stdout.trim() === '206';
 }
 
-async function downloadCurlSegment(curlPath, url, segmentPath, start, end, index) {
+async function downloadCurlSegment(curlPath, url, segmentPath, start, end, index, signal) {
   const want = end - start + 1;
   let stalls = 0;
   while (true) {
+    if (signal && signal.aborted) throw new Error(`分段 ${index + 1} 已取消。`);
     let have = fileSizeOrZero(segmentPath);
     if (have >= want) return;
     if (have > want) {
@@ -410,7 +442,12 @@ async function downloadCurlSegment(curlPath, url, segmentPath, start, end, index
       '--location', '--fail', '--silent', '--show-error', '--ssl-no-revoke',
       '--connect-timeout', '30', '--speed-time', '45', '--speed-limit', '128',
       '--range', `${start + have}-${end}`, '--output', tempPath, url
-    ]);
+    ], { signal });
+    // Wait for the killed curl process to close before removing/append the
+    // segment. Otherwise a curl from a failed mirror attempt can keep writing
+    // the same .tmp names while the next mirror starts its own attempt; both
+    // append, segments become twice as long, and merge/verify fails at 86%.
+    if (signal && signal.aborted) throw new Error(`分段 ${index + 1} 已取消。`);
     const got = fileSizeOrZero(tempPath);
     if (got > want - have) {
       removeFileQuietly(tempPath);
@@ -448,14 +485,25 @@ async function downloadSegmentedCurl(entry, archivePath, sourceUrl, curlPath, on
   }
   removeFileQuietly(archivePath);
   const timer = setInterval(sample, 250);
+  const controller = new AbortController();
   try {
     const span = Math.ceil(entry.size / segments.length);
-    await Promise.all(segments.map(async (segment, index) => {
+    const tasks = segments.map(async (segment, index) => {
       const start = index * span;
       const end = Math.min(entry.size - 1, start + span - 1);
       if (start > end) return;
-      await downloadCurlSegment(curlPath, sourceUrl, segment, start, end, index);
-    }));
+      await downloadCurlSegment(curlPath, sourceUrl, segment, start, end, index, controller.signal);
+    });
+    try {
+      await Promise.all(tasks);
+    } catch (error) {
+      // Promise.all rejects on the first failed segment while the other
+      // curl children may still be writing. Abort and wait for every task so
+      // nothing survives into cleanup or the next mirror attempt.
+      controller.abort();
+      await Promise.allSettled(tasks);
+      throw error;
+    }
     sample();
     report(entry.size, true);
     await mergeParts(segments, archivePath);

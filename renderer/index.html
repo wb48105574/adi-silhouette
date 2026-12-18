@@ -959,6 +959,36 @@
       </div>
     </div>
 
+    <div id="updateModal" class="modal-backdrop modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle" aria-describedby="updateModalLead">
+      <div class="modal modal-small">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title" id="updateModalTitle">发现新版本</div>
+            <div class="modal-sub" id="updateModalSub"></div>
+          </div>
+          <button id="updateModalCloseBtn" class="icon-btn" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="uninstall-lead" id="updateModalLead">将由软件直接下载新版本的官方下载器，下载完成后自动启动安装；预设与设置会保留。</p>
+          <div id="updateModalError" class="uninstall-error hidden" role="alert"></div>
+          <div id="updateModalProgress" class="rollback-progress hidden" role="status" aria-live="polite">
+            <div class="rollback-progress-head">
+              <div id="updateProgressTitle" class="rollback-progress-title">正在准备下载</div>
+              <div id="updateProgressPercent" class="rollback-progress-percent">0%</div>
+            </div>
+            <div class="rollback-progress-track"><div id="updateProgressBar" class="rollback-progress-bar"></div></div>
+            <div id="updateProgressDetail" class="rollback-progress-detail"></div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button id="updateModalLaterBtn" class="btn btn-ghost" type="button">稍后再说</button>
+          <button id="updateModalInstallBtn" class="btn btn-primary" type="button">下载并安装</button>
+        </div>
+      </div>
+    </div>
+
     <div id="closeChoiceModal" class="modal-backdrop modal-top hidden" role="alertdialog" aria-modal="true" aria-labelledby="closeChoiceTitle" aria-describedby="closeChoiceBody">
       <div class="modal modal-small">
         <div class="modal-head">

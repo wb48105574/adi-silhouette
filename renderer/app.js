@@ -2748,6 +2748,11 @@ const rollbackState = {
   busy: false,
   progress: null
 };
+const updateInstallerState = {
+  result: null,
+  busy: false,
+  progress: null
+};
 
 function currentReleaseTag() {
   if (BUILD_CHANNEL === 'beta' || BUILD_CHANNEL === 'alpha') return BUILD_VERSION;
@@ -2921,7 +2926,7 @@ function renderRollbacks() {
     }
     const sub = document.createElement('div');
     sub.className = 'rollback-sub';
-    sub.textContent = `版本 ${entry.version} · 从 GitHub 下载并切换到这一版，保留你的预设与设置`;
+    sub.textContent = '从 GitHub 下载并切换到这一版，保留你的预设与设置';
     info.append(title, sub);
     const action = document.createElement('button');
     action.type = 'button';
@@ -3383,14 +3388,205 @@ function pickBestUpdateResult(results) {
   return offline || { ok: false, offline: true, message: '当前无法检查更新，请稍后再试。' };
 }
 
-function promptUpdate(result) {
-  const latest = result.latestVersion || '新版本';
-  const url = result.htmlUrl || GITHUB_REPO_URL + '/releases';
-  const message = `发现新版本 ${latest}（当前 ${BUILD_VERSION}）。是否前往下载？`;
-  const goDownload = window.confirm(message);
-  if (goDownload) {
-    window.api.openExternal(url);
+function updateInstallerPhaseLabel(phase) {
+  const labels = {
+    connecting: '正在连接新版下载器',
+    prepare: '正在准备下载新版下载器',
+    downloader: '正在下载新版下载器',
+    verify: '正在校验新版下载器',
+    ready: '下载完成，正在启动新版下载器',
+    error: '下载失败'
+  };
+  return labels[phase] || '正在准备下载';
+}
+
+function formatUpdateBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return '0 KB';
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(value / 1024))} KB`;
+}
+
+function showUpdateModalError(message) {
+  const box = $('updateModalError');
+  if (!box) return;
+  if (!message) {
+    box.textContent = '';
+    box.classList.add('hidden');
+    return;
   }
+  box.textContent = message;
+  box.classList.remove('hidden');
+}
+
+function hideUpdateInstallerProgress() {
+  const box = $('updateModalProgress');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.dataset.phase = '';
+  if ($('updateProgressBar')) $('updateProgressBar').style.width = '0%';
+  if ($('updateProgressPercent')) $('updateProgressPercent').textContent = '0%';
+}
+
+function updateInstallerProgressUI(progress) {
+  const box = $('updateModalProgress');
+  if (!box || !progress) return;
+  box.classList.remove('hidden');
+  box.dataset.phase = progress.phase || '';
+  const percent = Math.max(0, Math.min(100, Math.round(Number(progress.percent) || 0)));
+  $('updateProgressTitle').textContent = updateInstallerPhaseLabel(progress.phase);
+  $('updateProgressPercent').textContent = `${percent}%`;
+  $('updateProgressBar').style.width = `${percent}%`;
+  let detail = '';
+  if (progress.phase === 'connecting' || progress.phase === 'prepare') {
+    detail = '正在连接 GitHub 官方发布页…';
+  } else if (progress.phase === 'downloader') {
+    const received = formatUpdateBytes(progress.received ?? progress.bytes ?? 0);
+    const total = formatUpdateBytes(progress.total || 0);
+    detail = `${received} / ${total}`;
+  } else if (progress.phase === 'verify') {
+    detail = `${formatUpdateBytes(progress.received || progress.bytes || 0)} / ${formatUpdateBytes(progress.total || 0)} · 正在核对 SHA-256…`;
+  } else if (progress.phase === 'ready') {
+    detail = '新版下载器已校验完成，即将自动启动安装。';
+  } else if (progress.phase === 'error') {
+    detail = progress.error || '下载新版下载器失败，请稍后重试。';
+  }
+  $('updateProgressDetail').textContent = detail;
+}
+
+function handleUpdateInstallerProgress(progress) {
+  if (!updateInstallerState.busy || !progress) return;
+  updateInstallerState.progress = {
+    ...(updateInstallerState.progress || {}),
+    ...progress
+  };
+  updateInstallerProgressUI(updateInstallerState.progress);
+}
+
+function openUpdateModal(result) {
+  if (!result) return;
+  updateInstallerState.result = result;
+  updateInstallerState.busy = false;
+  updateInstallerState.progress = null;
+  const latest = result.latestVersion || '新版本';
+  $('updateModalSub').textContent = `当前 ${BUILD_VERSION} → 最新 ${latest}`;
+  const installer = result.installer;
+  const installBtn = $('updateModalInstallBtn');
+  const laterBtn = $('updateModalLaterBtn');
+  installBtn.disabled = false;
+  installBtn.textContent = '下载并安装';
+  laterBtn.disabled = false;
+  laterBtn.textContent = '稍后再说';
+  hideUpdateInstallerProgress();
+  showUpdateModalError('');
+  if (!installer || !installer.url || !installer.sha256 ||
+      typeof window.api.startUpdateInstaller !== 'function') {
+    installBtn.disabled = true;
+    installBtn.textContent = '暂无新版下载器';
+    showUpdateModalError('本次发布未提供可自动下载的新版下载器，请稍后重试或手动检查更新。');
+  }
+  openModalElement($('updateModal'));
+}
+
+function closeUpdateModal(force = false) {
+  if (updateInstallerState.busy && !force) return;
+  if (updateInstallerState.busy && typeof window.api.cancelUpdateInstaller === 'function') {
+    window.api.cancelUpdateInstaller();
+  }
+  updateInstallerState.busy = false;
+  updateInstallerState.result = null;
+  updateInstallerState.progress = null;
+  hideUpdateInstallerProgress();
+  showUpdateModalError('');
+  closeModalElement($('updateModal'));
+}
+
+function cancelUpdateInstallerDownload() {
+  if (!updateInstallerState.busy) return;
+  const laterBtn = $('updateModalLaterBtn');
+  laterBtn.disabled = true;
+  laterBtn.textContent = '正在取消…';
+  if (typeof window.api.cancelUpdateInstaller === 'function') {
+    window.api.cancelUpdateInstaller();
+  }
+}
+
+function requestCloseUpdateModal() {
+  if (updateInstallerState.busy) {
+    cancelUpdateInstallerDownload();
+    return;
+  }
+  closeUpdateModal();
+}
+
+async function downloadUpdateInstallerFromModal() {
+  if (updateInstallerState.busy) return;
+  const result = updateInstallerState.result;
+  const installer = result && result.installer;
+  if (!installer || typeof window.api.startUpdateInstaller !== 'function') {
+    showUpdateModalError('本次发布未提供可自动下载的新版下载器，请稍后重试。');
+    return;
+  }
+  const installBtn = $('updateModalInstallBtn');
+  const laterBtn = $('updateModalLaterBtn');
+  updateInstallerState.busy = true;
+  updateInstallerState.progress = {
+    phase: 'connecting',
+    received: 0,
+    total: Number(installer.size) || 0,
+    percent: 0
+  };
+  showUpdateModalError('');
+  installBtn.disabled = true;
+  installBtn.textContent = '正在准备下载…';
+  laterBtn.disabled = false;
+  laterBtn.textContent = '取消下载';
+  updateInstallerProgressUI(updateInstallerState.progress);
+  try {
+    const response = await window.api.startUpdateInstaller({
+      installer,
+      version: result.latestVersion || ''
+    });
+    if (response && response.ok) {
+      updateInstallerState.busy = false;
+      updateInstallerState.progress = {
+        ...(updateInstallerState.progress || {}),
+        phase: 'ready',
+        percent: 100,
+        received: Number(installer.size) || updateInstallerState.progress?.received || 0,
+        total: Number(installer.size) || updateInstallerState.progress?.total || 0
+      };
+      updateInstallerProgressUI(updateInstallerState.progress);
+      installBtn.disabled = true;
+      installBtn.textContent = '新版下载器已启动';
+      laterBtn.disabled = true;
+      laterBtn.textContent = '即将启动安装…';
+      showToast('新版下载器已启动，即将安装新版本。', 'success', 2600);
+      return;
+    }
+    updateInstallerState.busy = false;
+    if (response && response.cancelled) {
+      closeUpdateModal(true);
+      showToast('已取消下载新版下载器。', 'info', 2200);
+      return;
+    }
+    installBtn.disabled = false;
+    installBtn.textContent = '重试下载';
+    laterBtn.disabled = false;
+    laterBtn.textContent = '稍后再说';
+    showUpdateModalError((response && response.error) || '下载新版下载器失败，请稍后重试。');
+  } catch (error) {
+    updateInstallerState.busy = false;
+    installBtn.disabled = false;
+    installBtn.textContent = '重试下载';
+    laterBtn.disabled = false;
+    laterBtn.textContent = '稍后再说';
+    showUpdateModalError(String((error && error.message) || error || '下载新版下载器失败，请稍后重试。'));
+  }
+}
+
+function promptUpdate(result) {
+  openUpdateModal(result);
 }
 
 async function openGithub() {
@@ -4079,6 +4275,15 @@ function wireEvents() {
     }
   });
   $('checkUpdateBtn').addEventListener('click', () => checkForUpdatesNow(false));
+  if (typeof window.api.onUpdateInstallerProgress === 'function') {
+    window.api.onUpdateInstallerProgress(handleUpdateInstallerProgress);
+  }
+  $('updateModalCloseBtn').addEventListener('click', requestCloseUpdateModal);
+  $('updateModalLaterBtn').addEventListener('click', requestCloseUpdateModal);
+  $('updateModalInstallBtn').addEventListener('click', downloadUpdateInstallerFromModal);
+  $('updateModal').addEventListener('click', (event) => {
+    if (event.target === $('updateModal')) requestCloseUpdateModal();
+  });
   $('rollbackRefreshBtn').addEventListener('click', () => refreshRollbacks(true));
   if (typeof window.api.onRollbackProgress === 'function') {
     window.api.onRollbackProgress(handleRollbackProgress);
@@ -4418,6 +4623,7 @@ function wireEvents() {
       // no-op
     }
     if (!$('closeChoiceModal').classList.contains('hidden')) resolveCloseChoice('cancel');
+    else if (!$('updateModal').classList.contains('hidden')) requestCloseUpdateModal();
     else if (!$('rollbackModal').classList.contains('hidden')) closeRollbackModal();
     else if (!$('uninstallModal').classList.contains('hidden')) closeUninstallDialog();
     else if (!$('presetModal').classList.contains('hidden')) closePresetModal();
