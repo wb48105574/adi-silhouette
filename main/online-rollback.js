@@ -14,8 +14,15 @@ const { versionLabel } = require('./rollbacks');
 // Beta 0.7.4: rollback is a real online operation. Releases come from the
 // GitHub Releases API, the portable 7z is downloaded from the asset URL, and a
 // detached PowerShell helper replaces the running program after the app quits.
-const ROLLBACK_SEGMENTS = 6;
+const ROLLBACK_SEGMENTS = 8;
 const MAX_STALLS_PER_SEGMENT = 28;
+const ROLLBACK_MIRROR_PREFIXES = [
+  'https://ghfast.top/',
+  'https://gh-proxy.org/',
+  'https://gh-proxy.com/',
+  'https://ghproxy.net/'
+];
+const ROLLBACK_CURL_STALLS = 4;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -230,6 +237,11 @@ async function downloadSegmented(entry, archivePath, onProgress) {
     })
   );
   report(bytes, true);
+  await mergeParts(parts, archivePath);
+  for (const partPath of parts) fs.rmSync(partPath, { force: true });
+}
+
+async function mergeParts(parts, archivePath) {
   const output = fs.createWriteStream(archivePath, { flags: 'w' });
   let outputError = null;
   output.on('error', (error) => {
@@ -259,7 +271,6 @@ async function downloadSegmented(entry, archivePath, onProgress) {
     output.once('error', reject);
     output.end();
   });
-  for (const partPath of parts) fs.rmSync(partPath, { force: true });
 }
 
 async function downloadSingle(entry, archivePath, onProgress) {
@@ -291,6 +302,189 @@ async function downloadSingle(entry, archivePath, onProgress) {
     }
   }
   throw lastError || new Error('下载失败。');
+}
+
+function fileSizeOrZero(filePath) {
+  try {
+    return fs.statSync(filePath).size;
+  } catch (_error) {
+    return 0;
+  }
+}
+
+function removeFileQuietly(filePath) {
+  try {
+    fs.rmSync(filePath, { force: true });
+  } catch (_error) {}
+}
+
+function appendFileStream(sourcePath, targetPath) {
+  return new Promise((resolve, reject) => {
+    const input = fs.createReadStream(sourcePath);
+    const output = fs.createWriteStream(targetPath, { flags: 'a' });
+    const fail = (error) => {
+      input.destroy();
+      output.destroy();
+      reject(error);
+    };
+    input.on('error', fail);
+    output.on('error', fail);
+    output.on('finish', resolve);
+    input.pipe(output);
+  });
+}
+
+// Same ordered source list as the b0.7.4 bootstrapper. The GitHub CDN can be
+// very slow on some networks while these read-only mirrors answer Range
+// requests quickly. The final archive is always checked against the GitHub
+// API SHA-256 before it can be extracted or launched.
+function rollbackDownloadUrls(url) {
+  const canonical = String(url || '');
+  if (!/^https:\/\/github\.com\/wb48105574\/adi-silhouette\/releases\/download\//i.test(canonical)) {
+    return [canonical];
+  }
+  return ROLLBACK_MIRROR_PREFIXES.map((prefix) => prefix + canonical).concat(canonical);
+}
+
+function runCurl(curlPath, args) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    let child;
+    try {
+      child = spawn(curlPath, args, {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    } catch (error) {
+      finish({ code: -1, stdout: '', stderr: String((error && error.message) || error) });
+      return;
+    }
+    let stdout = '';
+    let stderr = '';
+    if (child.stdout) {
+      child.stdout.on('data', (chunk) => {
+        stdout = (stdout + chunk.toString()).slice(-2000);
+      });
+    }
+    if (child.stderr) {
+      child.stderr.on('data', (chunk) => {
+        stderr = (stderr + chunk.toString()).slice(-4000);
+      });
+    }
+    child.on('error', (error) => {
+      finish({ code: -1, stdout, stderr: stderr + String((error && error.message) || error) });
+    });
+    child.on('close', (code) => {
+      finish({ code: code == null ? -1 : code, stdout, stderr });
+    });
+  });
+}
+
+async function probeCurlRangeSource(curlPath, url) {
+  const result = await runCurl(curlPath, [
+    '--location', '--fail', '--silent', '--show-error', '--ssl-no-revoke',
+    '--connect-timeout', '6', '--max-time', '15', '--range', '0-1023',
+    '-o', 'NUL', '-w', '%{http_code}', url
+  ]);
+  return result.code === 0 && result.stdout.trim() === '206';
+}
+
+async function downloadCurlSegment(curlPath, url, segmentPath, start, end, index) {
+  const want = end - start + 1;
+  let stalls = 0;
+  while (true) {
+    let have = fileSizeOrZero(segmentPath);
+    if (have >= want) return;
+    if (have > want) {
+      removeFileQuietly(segmentPath);
+      have = 0;
+    }
+    const tempPath = segmentPath + '.tmp';
+    removeFileQuietly(tempPath);
+    const result = await runCurl(curlPath, [
+      '--location', '--fail', '--silent', '--show-error', '--ssl-no-revoke',
+      '--connect-timeout', '30', '--speed-time', '45', '--speed-limit', '128',
+      '--range', `${start + have}-${end}`, '--output', tempPath, url
+    ]);
+    const got = fileSizeOrZero(tempPath);
+    if (got > want - have) {
+      removeFileQuietly(tempPath);
+      throw new Error(`分段 ${index + 1} 返回的字节超过请求范围。`);
+    }
+    if (got > 0) await appendFileStream(tempPath, segmentPath);
+    removeFileQuietly(tempPath);
+    const now = fileSizeOrZero(segmentPath);
+    if (now >= want) return;
+    if (now > have) stalls = 0;
+    else stalls += 1;
+    if (stalls >= ROLLBACK_CURL_STALLS) {
+      throw new Error(`分段 ${index + 1} 连续没有取得新进度（curl 退出码 ${result.code}）。`);
+    }
+    if (stalls > 0) await delay(500);
+  }
+}
+
+async function downloadSegmentedCurl(entry, archivePath, sourceUrl, curlPath, onProgress) {
+  const segments = Array.from(
+    { length: ROLLBACK_SEGMENTS },
+    (_, index) => `${archivePath}.seg${index}`
+  );
+  const report = progressReporter(onProgress, entry.size, 'download', 0);
+  const sample = () => {
+    let bytes = 0;
+    for (const segment of segments) {
+      bytes += fileSizeOrZero(segment) + fileSizeOrZero(segment + '.tmp');
+    }
+    report(Math.min(entry.size, bytes), false);
+  };
+  for (const segment of segments) {
+    removeFileQuietly(segment);
+    removeFileQuietly(segment + '.tmp');
+  }
+  removeFileQuietly(archivePath);
+  const timer = setInterval(sample, 250);
+  try {
+    const span = Math.ceil(entry.size / segments.length);
+    await Promise.all(segments.map(async (segment, index) => {
+      const start = index * span;
+      const end = Math.min(entry.size - 1, start + span - 1);
+      if (start > end) return;
+      await downloadCurlSegment(curlPath, sourceUrl, segment, start, end, index);
+    }));
+    sample();
+    report(entry.size, true);
+    await mergeParts(segments, archivePath);
+  } finally {
+    clearInterval(timer);
+    for (const segment of segments) {
+      removeFileQuietly(segment);
+      removeFileQuietly(segment + '.tmp');
+    }
+  }
+}
+
+async function downloadViaCurl(entry, archivePath, onProgress) {
+  const curlPath = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'curl.exe'
+  );
+  if (!fs.existsSync(curlPath)) return false;
+  for (const sourceUrl of rollbackDownloadUrls(entry.url)) {
+    if (!(await probeCurlRangeSource(curlPath, sourceUrl))) continue;
+    try {
+      await downloadSegmentedCurl(entry, archivePath, sourceUrl, curlPath, onProgress);
+      return true;
+    } catch (_error) {
+      removeFileQuietly(archivePath);
+    }
+  }
+  return false;
 }
 
 function hashFile(filePath) {
@@ -347,21 +541,24 @@ async function prepareRelease(entry, options) {
     } catch (_error) {}
     if (!stat || stat.size !== entry.size) {
       fs.rmSync(archivePath, { force: true });
-      let usedSingle = false;
-      try {
-        await downloadSegmented(entry, archivePath, onProgress);
-      } catch (error) {
-        if (error && error.code === 'RANGE_UNSUPPORTED') {
-          usedSingle = true;
-          for (let i = 0; i < ROLLBACK_SEGMENTS; i += 1) {
-            fs.rmSync(`${archivePath}.part${i}`, { force: true });
+      const downloadedByCurl = await downloadViaCurl(entry, archivePath, onProgress);
+      if (!downloadedByCurl) {
+        let usedSingle = false;
+        try {
+          await downloadSegmented(entry, archivePath, onProgress);
+        } catch (error) {
+          if (error && error.code === 'RANGE_UNSUPPORTED') {
+            usedSingle = true;
+            for (let i = 0; i < ROLLBACK_SEGMENTS; i += 1) {
+              fs.rmSync(`${archivePath}.part${i}`, { force: true });
+            }
+            await downloadSingle(entry, archivePath, onProgress);
+          } else {
+            throw error;
           }
-          await downloadSingle(entry, archivePath, onProgress);
-        } else {
-          throw error;
         }
+        if (usedSingle) onProgress({ phase: 'download', percent: 86, bytes: entry.size, total: entry.size });
       }
-      if (usedSingle) onProgress({ phase: 'download', percent: 86, bytes: entry.size, total: entry.size });
     }
     onProgress({ phase: 'verify', percent: 88 });
     const actualSize = fs.statSync(archivePath).size;
@@ -426,31 +623,38 @@ function launchRollbackSwap(options) {
     } catch (_error) {}
   }
   const scriptPath = path.join(jobRoot, 'apply-rollback.ps1');
+  const helperTempDir = process.env.TEMP || os.tmpdir();
   const script = [
     "$ErrorActionPreference = 'Stop'",
     `$logPath = ${quotePowerShell(logPath)}`,
     "function Write-RollbackLog($message) { try { Add-Content -LiteralPath $logPath -Value (('[{0}] {1}' -f (Get-Date -Format o), $message)) -Encoding UTF8 } catch {} }",
-    `$ownerPid = ${Number(currentPid) || 0}`,
-    'for ($i = 0; $i -lt 240; $i++) { if (-not (Get-Process -Id $ownerPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 250 }',
-    'Start-Sleep -Milliseconds 650',
+    `$tempDir = ${quotePowerShell(helperTempDir)}`,
+    // A helper that inherits the app directory as its current directory keeps
+    // a handle on that directory and cannot rename it from inside. Leave it
+    // before waiting for the running app to exit.
+    'Set-Location -LiteralPath $tempDir',
     `$appDir = ${quotePowerShell(appDir)}`,
     `$stageDir = ${quotePowerShell(stageAppDir)}`,
     `$jobRoot = ${quotePowerShell(jobRoot)}`,
     `$displayVersion = ${quotePowerShell(displayVersion || '')}`,
     `$wasInstalled = ${wasInstalled ? '$true' : '$false'}`,
+    `$ownerPid = ${Number(currentPid) || 0}`,
+    'for ($i = 0; $i -lt 240; $i++) { if (-not (Get-Process -Id $ownerPid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 250 }',
+    'Start-Sleep -Milliseconds 650',
     'Write-RollbackLog "Applying rollback"',
     '$backupDir = $null',
+    '$lastRenameError = ""',
     'try {',
-    '  for ($attempt = 0; $attempt -lt 40; $attempt++) {',
+    '  for ($attempt = 0; $attempt -lt 160; $attempt++) {',
     '    try {',
     '      if (Test-Path -LiteralPath $appDir) {',
     "        $backupDir = $appDir + '.old-' + [Guid]::NewGuid().ToString('N')",
     '        Rename-Item -LiteralPath $appDir -NewName (Split-Path -Leaf $backupDir) -ErrorAction Stop',
     '      }',
     '      break',
-    '    } catch { Start-Sleep -Milliseconds 250 }',
+    '    } catch { $lastRenameError = $_.Exception.Message; Start-Sleep -Milliseconds 250 }',
     '  }',
-    '  if (Test-Path -LiteralPath $appDir) { throw "无法释放当前程序目录。" }',
+    '  if (Test-Path -LiteralPath $appDir) { Write-RollbackLog ("Rename last error: " + $lastRenameError); throw "无法释放当前程序目录。" }',
     '  New-Item -ItemType Directory -Force -Path $appDir | Out-Null',
     '  Copy-Item -Path (Join-Path $stageDir "*") -Destination $appDir -Recurse -Force -ErrorAction Stop',
     '  if ($wasInstalled -and $displayVersion) {',
@@ -491,7 +695,7 @@ function launchRollbackSwap(options) {
     ' -ArgumentList @(' +
     "'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File'," +
     quotePowerShell(scriptPath) +
-    ') -WindowStyle Hidden';
+    ') -WindowStyle Hidden -WorkingDirectory ' + quotePowerShell(helperTempDir);
   const launcher = spawnSync(
     powerShellPath,
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', launcherCommand],
