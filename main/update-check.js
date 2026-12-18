@@ -1,4 +1,6 @@
 const https = require('https');
+const path = require('path');
+const { execFile } = require('child_process');
 
 // Update check — reads the GitHub Releases API for the configured channel.
 // No credentials are ever sent (public read-only endpoint). The renderer drives
@@ -38,7 +40,7 @@ function normalizeVersion(value) {
   return match ? match[1] : '';
 }
 
-function fetchJson(url, timeoutMs) {
+function fetchJsonWithNode(url, timeoutMs) {
   return new Promise((resolve, reject) => {
     const request = https.get(url, { headers: { 'User-Agent': 'ADI-Silhouette', Accept: 'application/vnd.github+json' } }, (response) => {
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -64,6 +66,77 @@ function fetchJson(url, timeoutMs) {
       request.destroy(new Error('timeout'));
     });
   });
+}
+
+// Some Windows installations/corporate proxies have a root certificate that
+// the Chromium/Node trust store does not recognise, while the native Windows
+// trust store (used by curl.exe / Schannel) is fine. GitHub Releases reads are
+// public and read-only; retry them through Windows' own curl before reporting
+// an update/rollback-list failure. TLS verification stays enabled.
+function fetchJsonWithWindowsCurl(url, timeoutMs) {
+  const curlPath = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'curl.exe'
+  );
+  const seconds = Math.max(1, Math.ceil((Number(timeoutMs) || REQUEST_TIMEOUT_MS) / 1000));
+  const args = [
+    '--location',
+    '--fail',
+    '--silent',
+    '--show-error',
+    '--ssl-no-revoke',
+    '--connect-timeout',
+    '6',
+    '--max-time',
+    String(seconds),
+    '-H',
+    'User-Agent: ADI-Silhouette',
+    '-H',
+    'Accept: application/vnd.github+json',
+    url
+  ];
+  return new Promise((resolve, reject) => {
+    execFile(
+      curlPath,
+      args,
+      {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: (Number(timeoutMs) || REQUEST_TIMEOUT_MS) + 1500,
+        maxBuffer: 5 * 1024 * 1024
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          const detail = String(stderr || error.message || '')
+            .trim()
+            .split(/\r?\n/)
+            .pop();
+          reject(new Error(detail || 'curl failed'));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch (parseError) {
+          reject(parseError);
+        }
+      }
+    );
+  });
+}
+
+async function fetchJson(url, timeoutMs) {
+  try {
+    return await fetchJsonWithNode(url, timeoutMs);
+  } catch (nodeError) {
+    try {
+      return await fetchJsonWithWindowsCurl(url, timeoutMs);
+    } catch (curlError) {
+      const first = String(nodeError && nodeError.message ? nodeError.message : nodeError);
+      const second = String(curlError && curlError.message ? curlError.message : curlError);
+      throw new Error(`${first}；Windows 证书/curl 备用通道：${second}`);
+    }
+  }
 }
 
 // Parse a version tag into { version, channel, label }.
@@ -206,6 +279,7 @@ async function checkForUpdates(currentVersion, channel) {
 module.exports = {
   checkForUpdates,
   compareVersions,
+  fetchJson,
   fetchPublishedReleases,
   fetchPublishedReleaseVersions,
   listPublishedVersionsFromReleases,
